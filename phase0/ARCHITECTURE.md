@@ -1,0 +1,34 @@
+# v1.1 架构审计
+
+路径以选定 v1.1 及其 gitlink 为基准。以下能力来自源码，历史实机证据另见 [板卡状态](DEVICE.md)。
+
+## 启动链与包
+
+1. RK3588S BootROM 从 TF 等介质读取 LBA 64 的 Rockchip IDB。上游 `build.sh` 用 rkbin LPDDR blob 与受版本约束的 SPL v1.12 生成 IDB。SPL 初始化 DDR，读取 LBA 2048 的 FIT，按 `misc/uefi_rk3588.its` 装入 BL31、BL32、BL33 和启动参数。
+2. 开源 TF-A BL31 提供 EL3 和 Rockchip 平台接口，BL32 为 rkbin OP-TEE 输入，BL33 是 EDK2 固件卷。启动 FIT DTB `misc/rk3588_spl.dtb` 服务于这个阶段。
+3. `FvCompactModules.fdf.inc` 进入 `ArmPlatformPkg/PeilessSec/PeilessSec.inf`。该平台在 SEC/PrePi 建立 HOB、初始化内存并装入 DXE。传统 PEI Core/PEIM 调度无需作为新增平台模块的默认挂载点。
+4. `Silicon/Rockchip/RK3588/RK3588.fdf` 定义 8 MiB 中间 FD、外层 BL33 FV 及压缩的 FVMAIN。 `FvMainModules.fdf.inc` 装配 DXE 核心、标准服务和 BDS。BDS 通过 `PlatformBootManagerLib/PlatformBm.c` 连接控制台和设备、注册热键及启动应用。
+5. `configs/nanopi-m6.conf` 选中 `edk2-rockchip/Platform/FriendlyElec/NanoPi-M6/NanoPi-M6.dsc`，它包含 `RK3588SPlatform.dsc.inc`，指定板级库、ACPI、Vendor DTB、Logo 与 I2C/PCIe/GMAC/HDMI PCD。DSC 负责构建组合和库实例，FDF 决定实际装卷，INF 描述单模块源码、协议和依赖，`Silicon/Rockchip/RockchipPkg.dec` 声明包级 PCD、GUID 和协议。平台专有功能优先从此包边界接入。
+
+## 功能复用矩阵
+
+下表中缩写 `RC` 指 `edk2-rockchip/Silicon/Rockchip`，`SoC` 指其 `RK3588` 子目录。EDK2 核心模块位于锁定的 `edk2/`。
+
+| 功能 | 源码及现有能力 | 项目差距或验证要求 |
+| --- | --- | --- |
+| Boot 管理与 EFI 文件 | `RC/Library/PlatformBootManagerLib/PlatformBm.c`、BdsDxe、UiApp、UEFI Shell；`FvMainModules.fdf.inc` 装入 GPT、FAT/ext4 与 DiskIo | 复用 Boot####/BootNext/BootOrder、文件选择和 AArch64 fallback；完善添加、删除、重排、编辑、独立一次性菜单。逐项测试 BOOTAA64、GRUB、systemd-boot、EFI Stub、UKI、OsIndications |
+| HII/控制台/Setup | HiiDatabaseDxe、SetupBrowserDxe、DisplayEngineDxe、UiApp、ConSplitterDxe、GraphicsConsoleDxe、TerminalDxe；SoC `RK3588DxeHii.vfr` | 保留 HII/变量及生效逻辑，新增统一文本 TUI 和 DEL/F12/F11/ESC 语义；上游 ESC 进入 Setup、F1 Shell、F4 MaskROM；F9/F10 调整保存与默认值 |
+| GOP/Logo | FriendlyElec `Drivers/LogoDxe`、`BootLogoLib`、SoC 显示驱动及 DSC 的 HDMI0 | 新增 U 盘浏览导入、预览、默认回退和有界独立持久化；HDMI 兼容性需实机验证 |
+| TF/eMMC/USB/NVMe | `RkSdmmcDxe`、`DwMmcHcDxe`、`SdMmcPciHcDxe`、`SdDxe`/`EmmcDxe`、USB Bus / Xhci / Mass Storage、`SoC/Drivers/RK3588Dxe/PciExpress30.c`、NvmExpressDxe | 复用枚举，验证所有物理端口和 PCIe 拓扑；需单独验证 NVMe ESP 独立启动、原版 ISO USB 启动、eMMC 起机；扩展 USB 角色和 PCIe 参数需校验实际硬件 |
+| 有线网络/启动 | `NetworkPkg/Network.fdf.inc`、`NetworkStackConfigDxe`、`SoC/Drivers/GmacPlatformDxe`，M6 GMAC1 | PXE/HTTP 配置属于已有基础；iPXE 单独集成测试；有线无现场链路证据，PXE/HTTP 项可见仅证明曾枚举 |
+| 网络 TTY | `TerminalDxe`、Simple Text Input/Output、Serial I/O、NetworkPkg 是基础 | TCP 终端、WebSocket 网关或原生 Web TTY、授权会话均需新模块；与本地/串口共享设置、焦点与会话 |
+| 时钟/CPU/外设 | `SoC/Drivers/RK3588Dxe/CpuPerformance.c`、HII/VFR 及 PCD 已覆盖三个簇的预设与自定义值 | 验证固件 SCMI 设置和 Linux OPP 的生效边界；GPU/NPU 开关及实际速率/温度需按标准 binding、驱动和实机验证 |
+| RTC | `NanoPi-M6.dsc` 开启 `RK_RTC8563_ENABLE`，I2C6 地址 `0x51`、runtime 支持，`Rtc8563PlatformDxe`、RealTimeClockRuntimeDxe | 验证实物及备用电，测试 GetTime/SetTime、断电保时、失效回退；网络校时新增 |
+| OS 设备树 | `SoC/Drivers/FdtPlatformDxe/FdtPlatformDxe.c` 用 gFdtTableGuid 安装 FDT，处理 base/overlay 与 fixup；M6 的 `PlatformGetDtbFileGuid` 在 v1.1 仅返回 Vendor GUID | **Phase 1 首要差距**。集成原生 V1 Mainline DTB 并安全应用板级配置，区别 SPL DTB 与 OS FDT。实际主线验证版本从 Linux V1 提交和 ISO 驱动反推 |
+| ACPI | M6 `AcpiTables/AcpiTables.inf`、`SoC/Drivers/AcpiPlatformDxe` | 锁定 v1.1 中 GMAC0/1 源码不一致；还需核对 OS 选表规则和其余板级表。优先 FDT 做 Linux 验收 |
+| Variable Store | `RC/Drivers/RkFvbDxe`、VariableRuntimeDxe、FTW，使用 Rockchip boot-device tag 匹配介质。有 NOR 后端与 MMC/磁盘镜像路径 | MMC 用 DiskIo/BlockIo 识别/写回并依赖启动期的 ReadyToBoot、镜像通知和 Reset Notification。Runtime API/RAM 读写成功无法推出跨重启持久化。落实运行期控制器所有权、时钟、电源、DMA、VA 和掉电一致性，需要底层研究 |
+| Secure Boot | `SecureBootConfigDxe`、`SecureBootDefaultKeysDxe`、`SecurityStubDxe` 及上游 CI 的密钥参数 | 集成默认/自定义信任库、设置密码及恢复策略，分开测试签名与持久化。SoC OTP/eFuse 不在此范围 |
+| Shell、更新与恢复 | ShellPkg 自带 Shell、bcfg、文件和网络工具；README 有保留变量区的原始镜像更新指导。 `CapsuleRuntimeDxe` 打包但 DSC 选 `DxeCapsuleLibNull` | Shell 路径可复用，Capsule 入口的存在不足以支持 FMP/fwupd。需要更新权限、签名、断电恢复、Golden Firmware 和独立 Recovery |
+| 自动恢复与存储隔离 | EDK2 Watchdog 接口及标准 BDS 可作为基础；未定位完整运作的 M6 恢复状态机 | 新增 eMMC Recovery、成功标记、失败计数、watchdog、清除和回退。先验收 Recovery 与更新，再研究 Production 隐藏 MMC 和 Runtime 所有权 |
+
+M6 v1.1 的默认兼容模式 PCD 为 Mainline，但板级 FDT 查找函数只处理 Vendor。即使 `devicetree/mainline/upstream` 含某代 SoC 支持，仍需实际有本板树并被 FV 收录和返回。现机 GRUB 显式提供 Debian 使用的 v7.4 来源 V1 DTB，加了 OTG 设置。这个启动事实无法覆盖未改 ISO 依赖的固件 FDT 路径。

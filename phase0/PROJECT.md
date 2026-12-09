@@ -1,0 +1,42 @@
+# NanoPi M6 V1 UEFI 项目设计
+
+面向 FriendlyElec NanoPi M6 V1（RK3588S，6 GiB LPDDR5、512 GB KIOXIA NVMe、CNC 被动散热、无 SPI NOR）。实验期从 TF 启动，后续使用 32 GB eMMC。目标是让具备 RK3588S 主线驱动的通用 ARM64 Linux 在板上有标准 PC 的安装与维护体验。固件负责启动前硬件初始化、标准接口及正确的板级描述。操作系统、内核、驱动和用户态由发行版维护。
+
+## 最终验收
+
+用户用官网下载的较新通用 ARM64 ISO 原样写入 U 盘。开机可按 DEL 进入 Setup 或 F12 选择 U 盘，原生安装器将系统安装到标准 GPT、ESP 和 NVMe。拔掉 U 盘后从 NVMe 独立启动，通过发行版官方仓库更新内核后再次启动成功。使用原版介质及原生安装器，全程无需受测板专属镜像、BSP 内核、手工注入 DTB、GRUB 改造或专用安装脚本。
+
+优先矩阵为 Debian 13、Debian Testing、Ubuntu LTS、Ubuntu 非 LTS、Fedora Server。逐个记录 ISO 发布地址、版本与 SHA-256、安装器内核和配置、FW SHA-256、FDT/ACPI 模式、USB 端口、启动菜单、GPT/ESP、NVMe 独立启动、更新前后内核以及 UART/HDMI 证据。支持等级依实际内核源码、发行版配置和实机结果确定。
+
+## 固件边界
+
+- 标准启动保留 `/EFI/BOOT/BOOTAA64.EFI`、GPT/FAT ESP、NVMe/eMMC/TF/USB 和网络路径。分别验收 GRUB、systemd-boot、EFI Stub、UKI、BootOrder、BootNext、efibootmgr、efivarfs、`systemctl reboot --firmware-setup`。加入 EFI 文件浏览、Shell 和 iPXE。
+- 设备树以 Linus 板级 DTS 和标准 bindings 为基线，以 FriendlyElec BSP、原理图和运行 FDT 核对硬件事实。覆盖 OPP、时钟、电源域、PMIC、供电、GPIO、Pinmux、PCIe、NVMe、USB、MMC、网口、Wi-Fi、BT、GPU、NPU、VPU、HDMI、音频、RTC 与温控。分别建模固件期设置、传递给 OS 的 DT 参数、发行版驱动策略。
+- 蓝天风格的原创建议界面采用标准 UEFI 文本协议。Main 查看硬件、日期与时间，Advanced 配置 CPU、USB、PCIe 和设备树，Security 管理设置密码及 Secure Boot，Boot 管理启动项与超时，Tools 提供 Logo、Shell、更新与诊断，Exit 保存、放弃、恢复默认。所有菜单选项关联有实际效果的设置。DEL Setup、F12 一次性启动、F11 Recovery、ESC 取消 Logo 并查看日志、F9 恢复默认、F10 保存退出。
+- CPU 核心簇支持节能、默认、性能与上限设置，区分固件频率、SCMI 与 Linux OPP。USB Host/Device、PCIe 参数、GPU/NPU 开关、温度可见性按真实驱动验证。RTC 支持 GetTime/SetTime，验证备用电源，评估校时与失效回退。
+- Logo 在 Setup 中从 U 盘选取、预览、导入、禁用或恢复。持久化使用独立受限资源区。网络控制台与本地、UART 控制台共享同一 TUI、操作和存储，浏览器负责终端显示和输入。依次评估 EDK2 网络 TCP TTY、外部 WebSocket 网关、原生 Web TTY、安全认证和会话管理。
+- eMMC 包含 Rockchip 引导组件、EDK2、Variable Store、设置、Logo、恢复系统和启动记录。NVMe 保持标准 GPT、ESP 及用户系统。TF 正常空置，承担开发和紧急恢复功能。
+- System Recovery 从 eMMC 独立启动，支持本地 TUI、Web Terminal 和 SSH。可检查网络与 SMART，安装 Debian ARM64，管理 NVMe、修复 EFI、更新固件、备份或恢复系统和配置，使用 Recovery Shell 并重启主系统。优先研究 SquashFS + tmpfs OverlayFS。其可用性应覆盖拔掉 NVMe，且正常安装路径独立成立。
+- 恢复策略使用持久化失败计数、成功标记、硬件 Watchdog、启动超时与 panic 重启。失败超过阈值进入 Recovery，可手动清除。设计时保留成功标记写入失败时的退出路径，避免重现旧 A/B 计数耗尽。
+- Runtime MMC 研究延后。关注 ExitBootServices、Runtime MMIO、VA 转换、时钟/复位/电源域/DMA、内存所有权、FTW 和掉电一致性，对比 Runtime MMC、OP-TEE、Standalone MM、RPMB。Development 中 Linux 可见固件介质并支持维护，Production 中固件持有控制器并提供标准 Runtime Services，Recovery 可重新开放。控制器所有权在启动前确定，DT 隐藏仅影响常规枚举。先验收独立恢复和更新，再考虑 Production 隐藏。
+- UEFI Secure Boot 负责 PK/KEK/db/dbx 和 EFI 签名策略，设置密码控制 UI 访问。SoC 的 OTP/eFuse 和硬件 Secure Boot 另属不可逆安全配置。固件更新从 U 盘和 Recovery 开始，验证身份、完整性及配置保留，评估 Golden Firmware、Capsule、FMP 和 fwupd。
+
+## 路线与依赖
+
+| 阶段 | 交付 |
+| --- | --- |
+| 0 | 归档、固定上游、构建与审计 |
+| 1 | V1 DT 审计、固件交付主线 FDT、原版安装介质的 USB → NVMe 基础 |
+| 2 | 文本 Setup、DEL/F12、启动项管理、真实设置的提交与默认恢复 |
+| 3 | Logo、CPU 与外设开关、RTC、iPXE 和 Shell |
+| 4 | 共享本地/UART/网络 TUI，TCP 与 Web TTY |
+| 5 | eMMC Recovery、独立恢复和固件更新 |
+| 6 | Watchdog、成功标记和故障回退 |
+| 7 | Runtime MMC 与操作系统变量持久化 |
+| 8 | 生产介质隐藏、Secure Boot 和最终验收 |
+
+## 现场验收前置条件
+
+Mac 管理源码、产物和 HIL 调度。PVE 的专用 Linux 环境交叉编译。实机通过 SSH 只读检查，未来用网页 PicoKVM 观察 HDMI 和键盘交互，不假设提供 API。米家智能插座 2 Wi-Fi 优先研究 Python 直接控制，OpenVPN 用于异地接入。UART 3.3 V、1500000 8N1，用于早期日志，拆散热外壳期间避免持续重负载。板子刷写、重启、断电由单一执行者串行管理。
+
+Phase 1 的首个里程碑是确定 V1 板树、必要的驱动/配置和固件 FDT 交付路径。先做离线 DTS 差异及 dt-schema 编译验证，再在备用卡、读卡器、串口、HDMI/PicoKVM 和独立安装盘就位并获许可时做冷启动。先验证设备枚举和原版安装器到达安装盘选择，再以独立可写 NVMe 完成安装、拔 U 盘、重启和官方仓库更新。原生产 NVMe 数据及现用卡不作为首轮试验介质。记录 RTC 后备电源、PCB 丝印、eMMC 型号和已知良好的恢复介质。第一轮实机结果应能用明确的证据区分固件、安装器和内核失败。
