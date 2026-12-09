@@ -266,19 +266,6 @@ ReadKey (
   return Key;
 }
 
-STATIC
-VOID
-ShowDialog (
-  IN SETUP_CONSOLE *Console,
-  IN CONST CHAR16 *Title,
-  IN CONST CHAR16 *Text,
-  IN CONST CHAR16 *Footer
-  )
-{
-  DrawFrame (Console, Title, Footer);
-  DrawWrapped (Console, 4, 2, Console->Columns - 4, Console->Rows - 10, Text, 0);
-}
-
 BOOLEAN
 Confirm (
   IN SETUP_CONSOLE *Console,
@@ -287,11 +274,14 @@ Confirm (
   )
 {
   EFI_INPUT_KEY Key;
-  BOOLEAN Yes;
+  BOOLEAN Yes = FALSE;
+  UINTN First = 0;
+  UINTN Rows = Console->Rows - 10;
+  UINTN Lines;
 
-  Yes = FALSE;
-  ShowDialog (Console, Title, Text, L"Left/Right Select    Enter Confirm    Esc Cancel");
   for (;;) {
+    DrawFrame (Console, Title, L"Left/Right Select  PgUp/PgDn Scroll  Enter Confirm  Esc Cancel");
+    Lines = DrawWrapped (Console, 4, 2, Console->Columns - 4, Rows, Text, First);
     DrawLine (Console, Console->Rows - 5, 4, 9, Yes ? SELECTED : CONTENT, L" Yes ");
     DrawLine (Console, Console->Rows - 5, 15, 9, Yes ? CONTENT : SELECTED, L" No ");
     Key = ReadKey (Console);
@@ -305,6 +295,10 @@ Confirm (
 
     if ((Key.ScanCode == SCAN_LEFT) || (Key.ScanCode == SCAN_RIGHT)) {
       Yes = !Yes;
+    } else if (Key.ScanCode == SCAN_PAGE_DOWN && First + Rows < Lines) {
+      First += Rows;
+    } else if (Key.ScanCode == SCAN_PAGE_UP) {
+      First = First >= Rows ? First - Rows : 0;
     }
   }
 }
@@ -446,7 +440,9 @@ PickListAt (
   Pick = 0;
   First = 0;
   for (;;) {
-    DrawFrame (Console, Title, L"Up/Down Select  PgUp/PgDn Scroll  F1 Details  Enter Open  Esc Back");
+    DrawFrame (Console, Title, Context != NULL ?
+               L"Up/Down Select  PgUp/PgDn Page  F1 Name  F2 Path  Enter Open  Esc Back" :
+               L"Up/Down Select  PgUp/PgDn Page  F1 Details  Enter Open  Esc Back");
     if (Context != NULL) {
       Width = Console->Columns - 4;
       DrawLine (Console, 3, 2, Width, CONTENT, Context);
@@ -471,9 +467,13 @@ PickListAt (
       }
 
       MoveSelection (&Pick, &First, Count, Visible, Key.ScanCode);
-    } while (Key.ScanCode != SCAN_F1);
+    } while (Key.ScanCode != SCAN_F1 && (Context == NULL || Key.ScanCode != SCAN_F2));
 
-    Message (Console, L"Item details", Items[Pick]);
+    if (Key.ScanCode == SCAN_F2) {
+      Message (Console, L"Current location", Context);
+    } else {
+      Message (Console, L"Item details", Items[Pick]);
+    }
   }
 }
 

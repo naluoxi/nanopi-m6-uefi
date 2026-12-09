@@ -329,9 +329,11 @@ DrawPage (
   UINTN Attr;
   UINTN Gap = Console->Columns < 64 ? 0 : (Console->Columns - 44) / 10;
 
-  DrawFrame (Console, L"", L"Left/Right Tabs  Up/Down Items  Enter Open  Esc Back");
+  DrawFrame (Console, L"", Split ? L"Left/Right Tabs  Up/Down Items  Enter Open  Esc Back" :
+                                     L"L/R Tabs  Up/Dn Items  Enter Open  Esc Back");
   DrawLine (Console, Console->Rows - 1, 0, Console->Columns, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLUE),
-            L"F1 Help  F5/F6 Change  F7 Size  F9 Defaults  F10 Save & Exit");
+            Split ? L"F1 Help  F5/F6 Change  F7 Size  F9 Defaults  F10 Save & Exit" :
+                    L"F1 Help F5/6 Change F7 Size F9 Def F10 Save/Exit");
   Col = 2;
   for (Index = 0; Index < ARRAY_SIZE (mPages); Index++) {
     Length = StrLen (mPages[Index].Title) + 2;

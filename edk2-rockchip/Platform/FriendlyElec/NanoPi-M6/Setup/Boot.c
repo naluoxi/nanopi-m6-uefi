@@ -256,18 +256,27 @@ IsShellPath (
 
 STATIC
 BOOLEAN
+SamePath (
+  IN EFI_DEVICE_PATH_PROTOCOL *First,
+  IN EFI_DEVICE_PATH_PROTOCOL *Second
+  )
+{
+  UINTN Size = GetDevicePathSize (First);
+
+  return Size == GetDevicePathSize (Second) && CompareMem (First, Second, Size) == 0;
+}
+
+STATIC
+BOOLEAN
 HasMediaOption (
   IN EFI_BOOT_MANAGER_LOAD_OPTION *Options,
   IN UINTN Count,
   IN EFI_DEVICE_PATH_PROTOCOL *Path
   )
 {
-  UINTN Size = GetDevicePathSize (Path);
-
   for (UINTN Index = 0; Index < Count; Index++) {
     if (!Protected (&Options[Index]) && (Options[Index].Attributes & LOAD_OPTION_ACTIVE) != 0 &&
-        GetDevicePathSize (Options[Index].FilePath) == Size &&
-        CompareMem (Options[Index].FilePath, Path, Size) == 0) {
+        SamePath (Options[Index].FilePath, Path)) {
       return TRUE;
     }
   }
@@ -508,6 +517,11 @@ BootItems (
     Used = 0;
     for (Index = 0; Index < Count; Index++) {
       Option = &Options[Index];
+      if (Mode == PickDirect && ShellPath != NULL && IsShellPath (Option->FilePath) &&
+          !SamePath (Option->FilePath, ShellPath)) {
+        continue;
+      }
+
       if (Mode == PickManage || (!Protected (Option) &&
           (Mode != PickDirect || (Option->Attributes & LOAD_OPTION_ACTIVE) != 0))) {
         Mapping[Used++] = Index;
