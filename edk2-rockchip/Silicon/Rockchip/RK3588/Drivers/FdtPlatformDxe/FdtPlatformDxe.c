@@ -84,17 +84,24 @@ FdtOpenIntoAlloc (
   IN      UINTN   Size
   )
 {
-  VOID  *NewFdt;
-  INTN  Ret;
+  EFI_STATUS  Status;
+  VOID        *NewFdt;
+  INTN        Ret;
 
-  NewFdt = AllocatePool (Size);
-  if (NewFdt == NULL) {
+  // fdt_open_into takes a signed int for the destination size.
+  if (Size > MAX_INT32) {
+    return EFI_BAD_BUFFER_SIZE;
+  }
+
+  // A buffer published under gFdtTableGuid must be ACPI reclaim memory.
+  Status = gBS->AllocatePool (EfiACPIReclaimMemory, Size, &NewFdt);
+  if (EFI_ERROR (Status)) {
     DEBUG ((
       DEBUG_ERROR,
       "FdtPlatform: Not enough resources to reallocate FDT (%d bytes).\n",
       Size
       ));
-    return EFI_OUT_OF_RESOURCES;
+    return Status;
   }
 
   Ret = fdt_open_into (*Fdt, NewFdt, Size);
@@ -518,8 +525,9 @@ ReadFdtFromFilePath (
     FileBufferSize = *FileSize;
   }
 
-  *Fdt = AllocatePool (FileBufferSize);
-  if (*Fdt == NULL) {
+  Status = gBS->AllocatePool (EfiACPIReclaimMemory, FileBufferSize, Fdt);
+  if (EFI_ERROR (Status)) {
+    *Fdt = NULL;
     DEBUG ((
       DEBUG_ERROR,
       "FdtPlatform: Not enough resources for '%s' file buffer (%d bytes).\n",
@@ -546,8 +554,13 @@ ReadFdtFromFilePath (
     goto Exit;
   }
 
+  if (FileBufferSize < sizeof (struct fdt_header)) {
+    Status = EFI_LOAD_ERROR;
+    goto Exit;
+  }
+
   Ret = fdt_check_header (*Fdt);
-  if (Ret) {
+  if ((Ret != 0) || (fdt_totalsize (*Fdt) > FileBufferSize)) {
     DEBUG ((
       DEBUG_ERROR,
       "FdtPlatform: '%s' has an invalid header! Ret=%a\n",
@@ -1208,14 +1221,20 @@ LoadPlatformFdt (
     return EFI_NOT_FOUND;
   }
 
+  if (FdtSize < sizeof (struct fdt_header)) {
+    FreePool (Fdt);
+    return EFI_LOAD_ERROR;
+  }
+
   Ret = fdt_check_header (Fdt);
-  if (Ret) {
+  if ((Ret != 0) || (fdt_totalsize (Fdt) > FdtSize)) {
     DEBUG ((
       DEBUG_ERROR,
       "FdtPlatform: Firmware FDT has an invalid header! Ret=%a\n",
       fdt_strerror (Ret)
       ));
-    return EFI_NOT_FOUND;
+    FreePool (Fdt);
+    return EFI_LOAD_ERROR;
   }
 
   *PlatformFdt = Fdt;
@@ -1269,7 +1288,12 @@ FdtPlatformDxeInitialize (
     return EFI_SUCCESS;
   }
 
-  ApplyPlatformFdtFixups (&mPlatformFdt);
+  Status = ApplyPlatformFdtFixups (&mPlatformFdt);
+  if (EFI_ERROR (Status)) {
+    FreePool (mPlatformFdt);
+    mPlatformFdt = NULL;
+    return Status;
+  }
 
   Status = gBS->InstallConfigurationTable (&gFdtTableGuid, mPlatformFdt);
   if (EFI_ERROR (Status)) {
@@ -1278,6 +1302,8 @@ FdtPlatformDxeInitialize (
       "FdtPlatform: Failed to install firmware DTB as config table. Status=%r\n",
       Status
       ));
+    FreePool (mPlatformFdt);
+    mPlatformFdt = NULL;
   }
 
   return EFI_SUCCESS;

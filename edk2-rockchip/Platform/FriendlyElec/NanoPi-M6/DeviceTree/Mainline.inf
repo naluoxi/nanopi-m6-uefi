@@ -1,0 +1,22 @@
+## @file
+#  Linux FDT for the NanoPi M6 V1.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = DeviceTree-Mainline
+  FILE_GUID                      = 8a768cf8-6a87-46d6-b515-2e3a4ef3bd21
+  MODULE_TYPE                    = USER_DEFINED
+  VERSION_STRING                 = 1.0
+
+[Sources]
+  Mainline/rockchip/rk3588s-nanopi-m6v1.dts
+
+[Packages]
+  MdePkg/MdePkg.dec
+  Silicon/Rockchip/RockchipPkg.dec
+
+[BuildOptions]
+  GCC:*_*_*_DTCPP_FLAGS = -I"$(MODULE_DIR)/Mainline/include"

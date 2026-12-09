@@ -369,7 +369,14 @@ PlatformGetDtbFileGuid (
     0xd58b4028, 0x43d8, 0x4e97, { 0x87, 0xd4, 0x4e, 0x37, 0x16, 0x13, 0x65, 0x80 }
   };
 
+  STATIC CONST EFI_GUID  MainlineDtbFileGuid = {
+    // DeviceTree/Mainline.inf
+    0x8a768cf8, 0x6a87, 0x46d6, { 0xb5, 0x15, 0x2e, 0x3a, 0x4e, 0xf3, 0xbd, 0x21 }
+  };
+
   switch (CompatMode) {
+    case FDT_COMPAT_MODE_MAINLINE:
+      return &MainlineDtbFileGuid;
     case FDT_COMPAT_MODE_VENDOR:
       return &VendorDtbFileGuid;
   }
