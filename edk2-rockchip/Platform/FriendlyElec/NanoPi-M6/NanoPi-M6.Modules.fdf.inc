@@ -15,5 +15,9 @@
   INF RuleOverride = DTB $(PLATFORM_DIRECTORY)/DeviceTree/Vendor.inf
   INF RuleOverride = DTB $(PLATFORM_DIRECTORY)/DeviceTree/Mainline.inf
 
+  # Text setup and one-time boot picker
+  INF $(PLATFORM_DIRECTORY)/Setup/NanoPiSetup.inf
+  INF $(PLATFORM_DIRECTORY)/Setup/NanoPiBootPicker.inf
+
   # Splash screen logo
   INF $(VENDOR_DIRECTORY)/Drivers/LogoDxe/LogoDxe.inf

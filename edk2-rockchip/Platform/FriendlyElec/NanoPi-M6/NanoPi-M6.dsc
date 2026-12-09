@@ -67,6 +67,9 @@
   # Prefer FDT for a fresh variable store. ACPI remains selectable in Setup.
   gRK3588TokenSpaceGuid.PcdConfigTableModeDefault|$(CONFIG_TABLE_MODE_FDT)
 
+  gRockchipTokenSpaceGuid.PcdNanoPiSetupUi|TRUE
+  gEfiMdeModulePkgTokenSpaceGuid.PcdBootManagerMenuFile|{ 0x5a, 0x4f, 0xa1, 0x4b, 0xc3, 0x91, 0x2c, 0x49, 0x9b, 0xeb, 0xc5, 0xf7, 0x71, 0xbc, 0x2b, 0xad }
+
   # I2C
   gRockchipTokenSpaceGuid.PcdI2cSlaveAddresses|{ 0x42, 0x43, 0x51 }
   gRockchipTokenSpaceGuid.PcdI2cSlaveBuses|{ 0x0, 0x0, 0x6 }
@@ -116,6 +119,9 @@
   # Device Tree Support
   $(PLATFORM_DIRECTORY)/DeviceTree/Vendor.inf
   $(PLATFORM_DIRECTORY)/DeviceTree/Mainline.inf
+
+  $(PLATFORM_DIRECTORY)/Setup/NanoPiSetup.inf
+  $(PLATFORM_DIRECTORY)/Setup/NanoPiBootPicker.inf
 
   # Splash screen logo
   $(VENDOR_DIRECTORY)/Drivers/LogoDxe/LogoDxe.inf

@@ -48,6 +48,7 @@
   gNetworkStackConfigFormSetGuid = { 0x663413e7, 0xed00, 0x41f6, { 0xa8, 0x24, 0xa9, 0x88, 0xd0, 0x45, 0x9d, 0xc8 } }
 
 [PcdsFixedAtBuild]
+  gRockchipTokenSpaceGuid.PcdNanoPiSetupUi|FALSE|BOOLEAN|0x50000072
   gRockchipTokenSpaceGuid.PcdProcessorName|"Unknown"|VOID*|0x00000001
   gRockchipTokenSpaceGuid.PcdPlatformName|"Unknown"|VOID*|0x00000002
   gRockchipTokenSpaceGuid.PcdPlatformVendorName|"Unknown"|VOID*|0x00000003

@@ -1,0 +1,496 @@
+/** @file
+  Standard Boot####, BootOrder, BootNext and one-time boot operations.
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include "Setup.h"
+
+STATIC CONST EFI_GUID mAutoOption =
+  { 0x8108ac4e, 0x9f11, 0x4d59, { 0x85, 0x0e, 0xe2, 0x1a, 0x52, 0x2c, 0x59, 0xb2 } };
+
+STATIC
+BOOLEAN
+Automatic (
+  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION *Option
+  )
+{
+  return (Option->OptionalDataSize == sizeof (EFI_GUID)) &&
+         CompareMem (Option->OptionalData, &mAutoOption, sizeof (EFI_GUID)) == 0;
+}
+
+STATIC
+BOOLEAN
+Protected (
+  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION *Option
+  )
+{
+  return ((Option->Attributes & (LOAD_OPTION_CATEGORY | LOAD_OPTION_HIDDEN)) != 0);
+}
+
+STATIC
+INTN
+Find (
+  IN EFI_BOOT_MANAGER_LOAD_OPTION *Items,
+  IN UINTN Count,
+  IN UINTN Number
+  )
+{
+  UINTN Index;
+
+  for (Index = 0; Index < Count; Index++) {
+    if (Items[Index].OptionNumber == Number) {
+      return (INTN)Index;
+    }
+  }
+
+  return -1;
+}
+
+STATIC
+EFI_STATUS
+AddNamedOption (
+  IN OUT EFI_BOOT_MANAGER_LOAD_OPTION **Items,
+  IN OUT UINTN *Count,
+  IN UINT16 Number
+  )
+{
+  CHAR16 Name[9];
+  EFI_BOOT_MANAGER_LOAD_OPTION Option;
+  EFI_BOOT_MANAGER_LOAD_OPTION *Expanded;
+  EFI_STATUS Status;
+
+  if (Find (*Items, *Count, Number) >= 0) {
+    return EFI_SUCCESS;
+  }
+
+  UnicodeSPrint (Name, sizeof (Name), L"Boot%04x", Number);
+  Status = EfiBootManagerVariableToLoadOption (Name, &Option);
+  if (EFI_ERROR (Status)) {
+    // A stale BootOrder entry can point to an absent or malformed option.
+    return Status == EFI_OUT_OF_RESOURCES ? Status : EFI_SUCCESS;
+  }
+
+  Expanded = ReallocatePool (*Count * sizeof (Option), (*Count + 1) * sizeof (Option), *Items);
+  if (Expanded == NULL) {
+    EfiBootManagerFreeLoadOption (&Option);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  *Items = Expanded;
+  Expanded[(*Count)++] = Option;
+  return EFI_SUCCESS;
+}
+
+STATIC
+BOOLEAN
+HexDigit (IN CHAR16 Digit)
+{
+  Digit = CharToUpper (Digit);
+  return (Digit >= L'0' && Digit <= L'9') || (Digit >= L'A' && Digit <= L'F');
+}
+
+STATIC
+EFI_STATUS
+CollectOptions (
+  IN SETUP *Setup,
+  OUT EFI_BOOT_MANAGER_LOAD_OPTION **Items,
+  OUT UINTN *Count
+  )
+{
+  SETTING *Order;
+  UINT16 *Numbers;
+  UINTN Index;
+  UINTN Size;
+  UINTN Capacity;
+  CHAR16 *Name;
+  CHAR16 *Larger;
+  EFI_GUID Guid;
+  EFI_STATUS Status;
+
+  *Count = 0;
+  *Items = NULL;
+  Order = &Setup->Settings[SettingOrder];
+  Numbers = Order->Pending;
+  for (Index = 0; Index < Order->PendingSize / sizeof (UINT16); Index++) {
+    Status = AddNamedOption (Items, Count, Numbers[Index]);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+
+  Capacity = 64;
+  Name = AllocateZeroPool (Capacity);
+  if (Name == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  ZeroMem (&Guid, sizeof (Guid));
+  for (;;) {
+    Size = Capacity;
+    Status = gRT->GetNextVariableName (&Size, Name, &Guid);
+    if (Status == EFI_BUFFER_TOO_SMALL) {
+      Larger = ReallocatePool (Capacity, Size, Name);
+      if (Larger == NULL) {
+        Status = EFI_OUT_OF_RESOURCES;
+        break;
+      }
+
+      Name = Larger;
+      Capacity = Size;
+      continue;
+    }
+
+    if (EFI_ERROR (Status)) {
+      break;
+    }
+
+    if (Size == sizeof (L"Boot0000") && CompareGuid (&Guid, &gEfiGlobalVariableGuid) &&
+        StrnCmp (Name, L"Boot", 4) == 0 &&
+        HexDigit (Name[4]) && HexDigit (Name[5]) && HexDigit (Name[6]) && HexDigit (Name[7])) {
+      Status = AddNamedOption (Items, Count, (UINT16)StrHexToUintn (Name + 4));
+      if (EFI_ERROR (Status)) {
+        break;
+      }
+    }
+  }
+
+  FreePool (Name);
+  return Status == EFI_NOT_FOUND ? EFI_SUCCESS : Status;
+}
+
+STATIC
+EFI_STATUS
+MoveOption (
+  IN OUT SETTING *Order,
+  IN UINT16 Number,
+  IN BOOLEAN Earlier
+  )
+{
+  UINT16 *Numbers;
+  UINTN Index;
+  UINTN To;
+  UINTN Count;
+
+  if (Order->PendingSize % sizeof (UINT16) != 0) {
+    return EFI_COMPROMISED_DATA;
+  }
+
+  Numbers = Order->Pending;
+  Count = Order->PendingSize / sizeof (UINT16);
+  for (Index = 0; Index < Count; Index++) {
+    if (Numbers[Index] == Number) {
+      break;
+    }
+  }
+
+  if (Index == Count) {
+    return EFI_NOT_FOUND;
+  }
+
+  if ((Earlier && Index == 0) || (!Earlier && Index + 1 == Count)) {
+    return EFI_SUCCESS;
+  }
+
+  To = Earlier ? Index - 1 : Index + 1;
+  Numbers[Index] = Numbers[To];
+  Numbers[To] = Number;
+  return EFI_SUCCESS;
+}
+
+STATIC
+VOID
+BootNow (
+  IN OUT SETUP *Setup,
+  IN OUT EFI_BOOT_MANAGER_LOAD_OPTION *Option
+  )
+{
+  if (!Confirm (&Setup->Console, L"Boot Override", L"Start the selected EFI entry now? BootOrder is not edited.")) {
+    return;
+  }
+
+  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+  gST->ConOut->ClearScreen (gST->ConOut);
+  EfiBootManagerBoot (Option);
+  StatusMessage (&Setup->Console, L"EFI program returned", Option->Status);
+}
+
+VOID
+BootPath (
+  IN OUT SETUP *Setup,
+  IN EFI_DEVICE_PATH_PROTOCOL *Path,
+  IN CONST CHAR16 *Label,
+  IN BOOLEAN Create
+  )
+{
+  EFI_BOOT_MANAGER_LOAD_OPTION Option;
+  EFI_STATUS Status;
+  CHAR16 Name[96];
+
+  UnicodeSPrint (Name, sizeof (Name), L"%s", Label);
+  if (Create && !EditText (&Setup->Console, L"New EFI boot entry - description", Name, ARRAY_SIZE (Name))) {
+    return;
+  }
+
+  Status = EfiBootManagerInitializeLoadOption (&Option, LoadOptionNumberUnassigned,
+                                              LoadOptionTypeBoot, LOAD_OPTION_ACTIVE,
+                                              Name, Path, NULL, 0);
+  if (EFI_ERROR (Status)) {
+    StatusMessage (&Setup->Console, L"Cannot create EFI option", Status);
+    return;
+  }
+
+  if (!Create) {
+    BootNow (Setup, &Option);
+  } else if (Confirm (&Setup->Console, L"Create Boot Entry", L"Write the new Boot#### and append it to BootOrder now?")) {
+    Status = EfiBootManagerAddLoadOptionVariable (&Option, MAX_UINTN);
+    if (!EFI_ERROR (Status)) {
+      Status = SettingsDiscard (Setup);
+    }
+
+    StatusMessage (&Setup->Console, L"Create Boot Entry", Status);
+  }
+
+  EfiBootManagerFreeLoadOption (&Option);
+}
+
+STATIC
+BOOLEAN
+ManageOption (
+  IN OUT SETUP *Setup,
+  IN OUT EFI_BOOT_MANAGER_LOAD_OPTION *Option
+  )
+{
+  CONST CHAR16 *Actions[] = { L"Show device path", L"Rename entry now", L"Toggle active now",
+                              L"Delete entry now", L"Add to pending BootOrder" };
+  UINTN Action;
+  CHAR16 *Path;
+  CHAR16 Name[96];
+  CHAR16 *NewName;
+  UINT16 Number;
+  EFI_STATUS Status;
+  SETTING *Order;
+  UINT16 *Updated;
+
+  Action = PickList (&Setup->Console, L"Boot entry actions", Actions,
+                     (!Protected (Option) && !Automatic (Option)) ? ARRAY_SIZE (Actions) : 1);
+  if (Action == MAX_UINTN) {
+    return FALSE;
+  }
+
+  if (Action == 0) {
+    Path = ConvertDevicePathToText (Option->FilePath, FALSE, FALSE);
+    Message (&Setup->Console, L"EFI device path", Path != NULL ? Path : L"Not available");
+    if (Path != NULL) {
+      FreePool (Path);
+    }
+
+    return FALSE;
+  }
+
+  if (Action == 4) {
+    Order = &Setup->Settings[SettingOrder];
+    if (Order->PendingSize % sizeof (UINT16) != 0) {
+      StatusMessage (&Setup->Console, L"Invalid BootOrder", EFI_COMPROMISED_DATA);
+      return FALSE;
+    }
+
+    for (UINTN Index = 0; Index < Order->PendingSize / sizeof (UINT16); Index++) {
+      if (((UINT16 *)Order->Pending)[Index] == Option->OptionNumber) {
+        Message (&Setup->Console, L"BootOrder", L"This option is already in BootOrder.");
+        return FALSE;
+      }
+    }
+
+    Updated = ReallocatePool (Order->PendingSize, Order->PendingSize + sizeof (UINT16), Order->Pending);
+    if (Updated == NULL) {
+      StatusMessage (&Setup->Console, L"BootOrder", EFI_OUT_OF_RESOURCES);
+      return FALSE;
+    }
+
+    Updated[Order->PendingSize / sizeof (UINT16)] = (UINT16)Option->OptionNumber;
+    Order->PendingSize += sizeof (UINT16);
+    Order->Pending = Updated;
+    return TRUE;
+  }
+
+  if (SettingsChanged (Setup)) {
+    Message (&Setup->Console, L"Pending Changes", L"Save or discard pending changes before a direct Boot#### edit.");
+    return FALSE;
+  }
+
+  if (Action == 1) {
+    UnicodeSPrint (Name, sizeof (Name), L"%s", Option->Description);
+    if (!EditText (&Setup->Console, L"Boot entry description", Name, ARRAY_SIZE (Name))) {
+      return FALSE;
+    }
+  }
+
+  if (!Confirm (&Setup->Console, L"Apply boot entry action", L"Write this change to UEFI variables immediately?")) {
+    return FALSE;
+  }
+
+  Number = (UINT16)Option->OptionNumber;
+  if (Action == 3) {
+    Status = EfiBootManagerDeleteLoadOptionVariable (Number, LoadOptionTypeBoot);
+    if (!EFI_ERROR (Status) && SettingNumber (Setup, SettingNext) == Number) {
+      Status = gRT->SetVariable (L"BootNext", &gEfiGlobalVariableGuid, 0, 0, NULL);
+    }
+  } else {
+    if (Action == 1) {
+      NewName = AllocateCopyPool (StrSize (Name), Name);
+      if (NewName == NULL) {
+        StatusMessage (&Setup->Console, L"Boot entry action", EFI_OUT_OF_RESOURCES);
+        return FALSE;
+      }
+
+      FreePool (Option->Description);
+      Option->Description = NewName;
+    } else {
+      Option->Attributes ^= LOAD_OPTION_ACTIVE;
+    }
+
+    Status = EfiBootManagerLoadOptionToVariable (Option);
+  }
+
+  if (!EFI_ERROR (Status)) {
+    Status = SettingsDiscard (Setup);
+  }
+
+  StatusMessage (&Setup->Console, L"Boot entry action", Status);
+  return TRUE;
+}
+
+VOID
+BootItems (
+  IN OUT SETUP *Setup,
+  IN PICK_MODE Mode
+  )
+{
+  EFI_BOOT_MANAGER_LOAD_OPTION *Options;
+  EFI_BOOT_MANAGER_LOAD_OPTION *Option;
+  UINTN Count;
+  UINTN Selected;
+  UINTN Used;
+  UINTN Index;
+  UINTN First;
+  UINTN Row;
+  UINTN Visible;
+  UINT16 Number;
+  UINTN *Mapping;
+  CHAR16 Line[140];
+  EFI_INPUT_KEY Key;
+  EFI_STATUS Status;
+  BOOLEAN Refresh;
+  BOOLEAN Done;
+  SETUP_CONSOLE *Console = &Setup->Console;
+
+  Selected = 0;
+  Done = FALSE;
+  do {
+    Refresh = FALSE;
+    Status = CollectOptions (Setup, &Options, &Count);
+    if (EFI_ERROR (Status)) {
+      StatusMessage (Console, L"Cannot enumerate UEFI variables", Status);
+      EfiBootManagerFreeLoadOptions (Options, Count);
+      return;
+    }
+
+    Mapping = AllocatePool ((Count + 1) * sizeof (*Mapping));
+    if (Mapping == NULL) {
+      EfiBootManagerFreeLoadOptions (Options, Count);
+      return;
+    }
+
+    Used = 0;
+    for (Index = 0; Index < Count; Index++) {
+      if (!Protected (&Options[Index]) || Mode == PickManage) {
+        Mapping[Used++] = Index;
+      }
+    }
+
+    Mapping[Used++] = MAX_UINTN; // Use the same file picker for discovered media.
+
+    Selected = MIN (Selected, Used - 1);
+    Visible = Console->Rows - 6;
+    First = Selected >= Visible ? Selected - Visible + 1 : 0;
+    DrawFrame (Console, Mode == PickManage ? L"Boot Manager / BootOrder" :
+               (Mode == PickNext ? L"Select BootNext" : L"F12 One-time Boot Menu"),
+               Mode == PickManage ? L"Up/Down Select    F5/F6 Move    Enter Actions    Esc Back" :
+                                    L"Up/Down Select    Enter Choose    Esc Back");
+    while (!Done && !Refresh) {
+      for (Row = 0; Row < Visible; Row++) {
+        Index = First + Row;
+        Line[0] = L'\0';
+        if (Index < Used && Mapping[Index] == MAX_UINTN) {
+          UnicodeSPrint (Line, sizeof (Line), L"%s",
+                         Mode == PickManage ? L"+ Add EFI entry from file" :
+                         (Mode == PickNext ? L"Clear BootNext" : L"> Browse boot devices / EFI files"));
+        } else if (Index < Used) {
+          Option = &Options[Mapping[Index]];
+          UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s",
+                         Option->OptionNumber,
+                         Protected (Option) ? L"Firmware" :
+                         (Automatic (Option) ? L"Auto" : ((Option->Attributes & LOAD_OPTION_ACTIVE) ? L"On" : L"Off")),
+                         Option->Description);
+        }
+
+        DrawLine (Console, Row + 3, 2, Console->Columns - 4,
+                  EFI_TEXT_ATTR (Index == Selected ? EFI_WHITE : EFI_BLACK,
+                                 Index == Selected ? EFI_BLUE : EFI_LIGHTGRAY), Line);
+      }
+
+      Key = ReadKey (Console);
+      if (Key.ScanCode == SCAN_ESC) {
+        Done = TRUE;
+      } else if (Key.ScanCode == SCAN_DOWN && Selected + 1 < Used) {
+        Selected++;
+      } else if (Key.ScanCode == SCAN_UP && Selected > 0) {
+        Selected--;
+      } else if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+        Option = Mapping[Selected] == MAX_UINTN ? NULL : &Options[Mapping[Selected]];
+        if (Mode == PickNext) {
+          Number = Option != NULL ? (UINT16)Option->OptionNumber : 0;
+          Status = PendingSet (&Setup->Settings[SettingNext], Option != NULL ? sizeof (Number) : 0, &Number);
+          if (EFI_ERROR (Status)) {
+            StatusMessage (Console, L"BootNext", Status);
+          }
+
+          Done = TRUE;
+        } else if (Option != NULL && Mode == PickManage) {
+          ManageOption (Setup, Option);
+          Refresh = TRUE;
+        } else if (Option != NULL) {
+          BootNow (Setup, Option);
+          Refresh = TRUE;
+        } else {
+          BrowseEfi (Setup, Mode == PickManage);
+          Refresh = TRUE;
+        }
+      } else if (Mode == PickManage && Mapping[Selected] != MAX_UINTN &&
+                 (Key.ScanCode == SCAN_F5 || Key.ScanCode == SCAN_F6)) {
+        Number = (UINT16)Options[Mapping[Selected]].OptionNumber;
+        Status = MoveOption (&Setup->Settings[SettingOrder], Number, Key.ScanCode == SCAN_F5);
+        if (EFI_ERROR (Status)) {
+          StatusMessage (Console, L"Cannot move this entry", Status);
+        } else {
+          if (Key.ScanCode == SCAN_F5 && Selected > 0) {
+            Selected--;
+          } else if (Key.ScanCode == SCAN_F6 && Selected + 2 < Used) {
+            Selected++;
+          }
+        }
+
+        Refresh = TRUE;
+      }
+
+      if (Selected < First) {
+        First = Selected;
+      } else if (Selected >= First + Visible) {
+        First = Selected - Visible + 1;
+      }
+    }
+
+    FreePool (Mapping);
+    EfiBootManagerFreeLoadOptions (Options, Count);
+  } while (!Done);
+}

@@ -1,0 +1,93 @@
+/** @file
+  NanoPi text setup and boot picker.
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#ifndef NANOPI_SETUP_H_
+#define NANOPI_SETUP_H_
+
+#include <Uefi.h>
+#include <Guid/GlobalVariable.h>
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/DevicePathLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/PrintLib.h>
+#include <Library/UefiBootManagerLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
+#include <Protocol/SimpleTextInEx.h>
+
+#define SETUP_ATTR  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS)
+#define SETUP_NAME  L"NanoPi M6 UEFI Setup Utility"
+#define ARRAY_ROWS  16
+
+typedef struct {
+  UINTN                              Columns;
+  UINTN                              Rows;
+  EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL   *InputEx;
+  CHAR16                             *Line;
+} SETUP_CONSOLE;
+
+typedef enum {
+  SettingTimeout,
+  SettingFdt,
+  SettingTable,
+  SettingOrder,
+  SettingNext,
+  SettingCount
+} SETTING_ID;
+
+typedef struct {
+  CONST CHAR16   *Name;
+  CONST EFI_GUID *Guid;
+  UINTN          Size;
+  VOID           *Original;
+  UINTN          PendingSize;
+  VOID           *Pending;
+  UINT32         Attributes;
+} SETTING;
+
+typedef struct {
+  SETUP_CONSOLE Console;
+  SETTING       Settings[SettingCount];
+  BOOLEAN       Exit;
+} SETUP;
+
+typedef enum {
+  PickManage,
+  PickDirect,
+  PickNext
+} PICK_MODE;
+
+EFI_STATUS ConsoleOpen (OUT SETUP_CONSOLE *Console);
+VOID DrawLine (IN SETUP_CONSOLE *Console, IN UINTN Row, IN UINTN Col, IN UINTN Width, IN UINTN Attr, IN CONST CHAR16 *Text);
+VOID DrawFrame (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Footer);
+EFI_INPUT_KEY ReadKey (IN SETUP_CONSOLE *Console);
+BOOLEAN Confirm (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Text);
+VOID Message (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Text);
+VOID StatusMessage (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN EFI_STATUS Status);
+BOOLEAN EditText (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN OUT CHAR16 *Text, IN UINTN Capacity);
+UINTN PickList (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *CONST *Items, IN UINTN Count);
+
+EFI_STATUS SettingsOpen (IN OUT SETUP *Setup);
+VOID SettingsClose (IN OUT SETUP *Setup);
+EFI_STATUS PendingSet (IN OUT SETTING *Item, IN UINTN Size, IN CONST VOID *Value OPTIONAL);
+UINT32 SettingNumber (IN SETUP *Setup, IN SETTING_ID Id);
+BOOLEAN SettingChanged (IN CONST SETTING *Item);
+BOOLEAN SettingsChanged (IN SETUP *Setup);
+EFI_STATUS SettingsSave (IN OUT SETUP *Setup);
+EFI_STATUS SettingsDiscard (IN OUT SETUP *Setup);
+EFI_STATUS SettingsDefaults (IN OUT SETUP *Setup);
+
+VOID BootItems (IN OUT SETUP *Setup, IN PICK_MODE Mode);
+VOID ShowStorage (IN OUT SETUP *Setup);
+VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);
+VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST CHAR16 *Label, IN BOOLEAN Create);
+VOID StartShell (IN OUT SETUP *Setup);
+VOID MainValues (IN SETUP *Setup, OUT CHAR16 Values[][100]);
+CONST CHAR16 *FdtLabel (IN UINT32 Mode);
+CONST CHAR16 *TableLabel (IN UINT32 Mode);
+
+#endif

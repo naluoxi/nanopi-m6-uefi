@@ -58,6 +58,7 @@
 
 [FixedPcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdEmuVariableNvModeEnable
+  gRockchipTokenSpaceGuid.PcdNanoPiSetupUi
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString
   gEfiMdePkgTokenSpaceGuid.PcdDefaultTerminalType
 

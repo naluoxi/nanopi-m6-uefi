@@ -25,6 +25,7 @@
 #include <Protocol/DevicePath.h>
 #include <Protocol/EsrtManagement.h>
 #include <Protocol/GraphicsOutput.h>
+#include <Protocol/SimpleTextInEx.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/NonDiscoverableDevice.h>
 #include <Protocol/PciIo.h>
@@ -40,6 +41,24 @@
 #include "PlatformBm.h"
 
 #define BOOT_PROMPT  L"Setup (ESC/F2)   Shell (F1)   Reset to MaskROM (F4)   Continue (Enter)"
+
+#define NANOPI_BOOT_PROMPT  L"DEL Setup    F12 Boot Menu    ESC Boot Information    Enter Continue"
+
+STATIC CONST EFI_GUID mNanoPiPickerGuid =
+  { 0x9d18d358, 0x1882, 0x4c0c, { 0xb9, 0x60, 0xa5, 0x4e, 0x45, 0x13, 0x26, 0xde } };
+STATIC BOOLEAN mBootInformation;
+STATIC BOOLEAN mBootInformationShown;
+
+STATIC
+EFI_STATUS
+EFIAPI
+RequestBootInformation (
+  IN EFI_KEY_DATA *KeyData
+  )
+{
+  mBootInformation = TRUE;
+  return EFI_SUCCESS;
+}
 
 #define DP_NODE_LEN(Type)  { (UINT8)sizeof (Type), (UINT8)(sizeof (Type) >> 8) }
 
@@ -747,6 +766,7 @@ PlatformRegisterOptionsAndKeys (
   EFI_INPUT_KEY                 Esc;
   EFI_INPUT_KEY                 F1;
   EFI_INPUT_KEY                 F4;
+  EFI_INPUT_KEY                 F12;
   EFI_BOOT_MANAGER_LOAD_OPTION  BootOption;
 
   GetPlatformOptions ();
@@ -768,6 +788,11 @@ PlatformRegisterOptionsAndKeys (
   F2.UnicodeChar  = CHAR_NULL;
   Esc.ScanCode    = SCAN_ESC;
   Esc.UnicodeChar = CHAR_NULL;
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    // Remove mappings left by the v1.1 ESC/F2 boot manager.
+    EfiBootManagerDeleteKeyOptionVariable (NULL, 0, &Esc, NULL);
+    F2.ScanCode = SCAN_DELETE;
+  }
   Status          = EfiBootManagerGetBootManagerMenu (&BootOption);
   ASSERT_EFI_ERROR (Status);
   Status = EfiBootManagerAddKeyOptionVariable (
@@ -778,14 +803,18 @@ PlatformRegisterOptionsAndKeys (
              NULL
              );
   ASSERT (Status == EFI_SUCCESS || Status == EFI_ALREADY_STARTED);
-  Status = EfiBootManagerAddKeyOptionVariable (
-             NULL,
-             (UINT16)BootOption.OptionNumber,
-             0,
-             &Esc,
-             NULL
-             );
-  ASSERT (Status == EFI_SUCCESS || Status == EFI_ALREADY_STARTED);
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    F12.ScanCode = SCAN_F12;
+    F12.UnicodeChar = CHAR_NULL;
+    PlatformRegisterFvBootOption (&mNanoPiPickerGuid, L"NanoPi one-time boot",
+                                  LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_ACTIVE | LOAD_OPTION_HIDDEN,
+                                  &F12);
+  } else {
+    Status = EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)BootOption.OptionNumber, 0, &Esc, NULL);
+    ASSERT (Status == EFI_SUCCESS || Status == EFI_ALREADY_STARTED);
+  }
+
+  EfiBootManagerFreeLoadOption (&BootOption);
 
   //
   // Register UEFI Shell
@@ -1128,6 +1157,20 @@ PlatformBootManagerAfterConsole (
   EfiEventGroupSignal (&gRockchipEventPlatformBmAfterConsoleGuid);
 
   FirmwareVerLength = StrLen (PcdGetPtr (PcdFirmwareVersionString));
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL *Input;
+    EFI_KEY_DATA Esc;
+    VOID *NotifyHandle;
+
+    Status = gBS->HandleProtocol (gST->ConsoleInHandle, &gEfiSimpleTextInputExProtocolGuid, (VOID **)&Input);
+    if (!EFI_ERROR (Status)) {
+      ZeroMem (&Esc, sizeof (Esc));
+      Esc.Key.ScanCode = SCAN_ESC;
+      Input->RegisterKeyNotify (Input, &Esc, RequestBootInformation, &NotifyHandle);
+    }
+
+    Print (L"%s\n", NANOPI_BOOT_PROMPT);
+  }
 
   //
   // Show the splash screen.
@@ -1141,7 +1184,9 @@ PlatformBootManagerAfterConsole (
         );
     }
 
-    Print (BOOT_PROMPT);
+    if (!FixedPcdGetBool (PcdNanoPiSetupUi)) {
+      Print (BOOT_PROMPT);
+    }
   } else if (FirmwareVerLength > 0) {
     Status = gBS->HandleProtocol (
                     gST->ConsoleOutHandle,
@@ -1198,7 +1243,22 @@ PlatformBootManagerWaitCallback (
   UINT16                               Timeout;
   EFI_STATUS                           Status;
 
+  if (FixedPcdGetBool (PcdNanoPiSetupUi) && mBootInformation) {
+    if (!mBootInformationShown) {
+      mBootInformationShown = TRUE;
+      gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+      gST->ConOut->ClearScreen (gST->ConOut);
+      Print (L"NanoPi M6  Firmware %s\n%s\nBoot continues in %u s.\n",
+             PcdGetPtr (PcdFirmwareVersionString), NANOPI_BOOT_PROMPT, TimeoutRemain);
+    }
+
+    return;
+  }
+
   Timeout = PcdGet16 (PcdPlatformBootTimeOut);
+  if (Timeout == 0) {
+    return;
+  }
 
   Black.Raw = 0x00000000;
   White.Raw = 0x00FFFFFF;
@@ -1206,7 +1266,7 @@ PlatformBootManagerWaitCallback (
   Status = BootLogoUpdateProgress (
              White.Pixel,
              Black.Pixel,
-             BOOT_PROMPT,
+             FixedPcdGetBool (PcdNanoPiSetupUi) ? NANOPI_BOOT_PROMPT : BOOT_PROMPT,
              White.Pixel,
              (Timeout - TimeoutRemain) * 100 / Timeout,
              0
