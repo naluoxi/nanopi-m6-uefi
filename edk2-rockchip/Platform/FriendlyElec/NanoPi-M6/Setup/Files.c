@@ -5,6 +5,7 @@
 
 #include "Setup.h"
 #include <Guid/FileInfo.h>
+#include <Pi/PiFirmwareFile.h>
 #include <Library/DxeServicesLib.h>
 #include <Protocol/BlockIo.h>
 #include <Protocol/LoadedImage.h>
