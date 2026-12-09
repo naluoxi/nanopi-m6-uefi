@@ -35,12 +35,19 @@ def test_browser(vm):
     fresh(vm, "esc")
     fresh(vm, "f1", expect="Item details")
     vm.capture("browser-full-filename")
+    assert "row is clipped.efi" in "\n".join(screen(vm).display)
     fresh(vm, "esc")
     fresh(vm, "ret", expect="Start this EFI program?")
     vm.capture("file-execution-confirmation")
     fresh(vm, "esc", expect="EFI File Browser")
-    # Return through the two real parent levels. The root has no fake parent.
-    fresh(vm, "esc", "esc", "esc", expect="F12 One-time Boot Menu")
+    # Return through the two real parent levels and launch an actual EFI file.
+    fresh(vm, "esc", "esc", expect="TARGETA.EFI")
+    select(vm, "TARGETA.EFI")
+    vm.console_since("Start this EFI program?")
+    fresh(vm, "left", "ret", expect="FIXTURE TARGET ENTERED")
+    fresh(vm, "ret", expect="EFI File Browser")
+    vm.capture("file-execution-return")
+    fresh(vm, "esc", expect="F12 One-time Boot Menu")
     fresh(vm, "esc", expect="EFI file browser")
 
 
@@ -97,6 +104,7 @@ def main():
         fresh(vm, "esc", "right", expect="System model")
         fresh(vm, "f7")
         vm.capture("expanded-console")
+        assert "Left/Right Tabs" in screen(vm, height=50).display[-2]
         fresh(vm, "f7")
         fresh(vm, "left", "left", expect="EFI file browser")
         test_browser(vm)

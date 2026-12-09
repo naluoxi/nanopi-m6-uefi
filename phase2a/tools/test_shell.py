@@ -48,11 +48,13 @@ def await_prompt(vm, start, sample, mapped):
 
 
 def verify_shell(vm, serial, entry):
+    if not serial:
+        vm.capture(entry + "-shell-prompt")
     for value, sample in COMMANDS:
         start = (vm.run / "serial.log").stat().st_size
         command(vm, serial, value)
         await_prompt(vm, start, sample, value in ("fs0:", "ls", "bcfg boot dump"))
-        if not serial and value in ("ver", "map -r", "ls", "bcfg boot dump"):
+        if not serial and value in ("ver", "help", "map -r", "ls", "bcfg boot dump"):
             vm.capture(entry + "-" + value.split()[0])
     if serial:
         (vm.run / "shell-terminal.txt").write_text("\n".join(screen(vm).display) + "\n")
