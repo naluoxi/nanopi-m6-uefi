@@ -175,8 +175,13 @@ FixtureEntry (
   if (Path != NULL) {
     if (StrStr (Path, L"TARGET") != NULL) {
       Report ("FIXTURE TARGET ENTERED %s\r\n", Path);
-      FreePool (Path);
-      return EFI_SUCCESS;
+      // A target reached inside the running test fixture returns to the picker.
+      // A target reached at the next firmware boot continues into the verifier.
+      Size = sizeof (Seeded);
+      if (!EFI_ERROR (gRT->GetVariable (L"FixtureSession", &mFixture, NULL, &Size, &Seeded))) {
+        FreePool (Path);
+        return EFI_SUCCESS;
+      }
     }
 
     FreePool (Path);
@@ -199,6 +204,9 @@ FixtureEntry (
                       EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof (Seeded), &Seeded);
   }
 
+  Seeded = 1;
+  gRT->SetVariable (L"FixtureSession", &mFixture, EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                    sizeof (Seeded), &Seeded);
   SetRows (25);
   ReportState ();
   App = L"\\SETUP.EFI";
