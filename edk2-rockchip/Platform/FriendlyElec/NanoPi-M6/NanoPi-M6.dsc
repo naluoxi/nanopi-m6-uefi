@@ -48,7 +48,6 @@
 ################################################################################
 
 [LibraryClasses.common]
-  SortLib|MdeModulePkg/Library/BaseSortLib/BaseSortLib.inf
   RockchipPlatformLib|$(PLATFORM_DIRECTORY)/Library/RockchipPlatformLib/RockchipPlatformLib.inf
 
 ################################################################################
