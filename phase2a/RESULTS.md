@@ -34,3 +34,5 @@ In graphics testing, the saved state was Timeout 7, Vendor FDT, BootNext 0003 an
 Read-only SSH on 2026-12-09 at 20:53 CST showed the existing system online since December 7 at 19:12, kernel `7.3.4+deb13-arm64`, root on `/dev/nvme0n1p1`, and BootCurrent 0003. `device-readonly.txt` contains the evidence. No firmware was flashed and no hardware reboot, startup change or EFI write was performed.
 
 Actual M6 DEL/F12/ESC/OsIndications, GOP/HDMI, UART and keyboard timing, Shell from FV, MMC/NVMe/USB enumeration, vendor/mainline OS handoff and installer behavior require board verification. Generic virt pflash does not cover TF/eMMC runtime persistence or the board's variable-store failure paths. Keep Phase 1B and Phase 2B gated by spare recovery media. For Phase 3A, first bind CPU and RTC work to existing platform interfaces and readback, then add isolated Logo or iPXE features with their own evidence. No Phase 3A work is in this delivery.
+
+The newer [Phase 2A.1 acceptance](POLISH.md) adds the refined text UI, a hotplug test and interactive validation of the packaged Shell. This page remains the original Phase 2A build record.
