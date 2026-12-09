@@ -5,15 +5,22 @@
 
 #include <Uefi.h>
 #include <Guid/GlobalVariable.h>
+#include <Guid/FileInfo.h>
+#include <Pi/PiDxeCis.h>
+#include <Pi/PiFirmwareFile.h>
 #include <Library/BaseLib.h>
 #include <Library/DevicePathLib.h>
+#include <Library/DxeServicesLib.h>
+#include <Library/DxeServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
+#include <Protocol/FirmwareVolume2.h>
 #include <Protocol/LoadedImage.h>
+#include <Protocol/SimpleFileSystem.h>
 #include <Protocol/SerialIo.h>
 
 STATIC EFI_SERIAL_IO_PROTOCOL *mSerial;
@@ -42,6 +49,84 @@ Report (
     Size = AsciiStrLen (Buffer);
     mSerial->Write (mSerial, &Size, Buffer);
   }
+}
+
+STATIC
+EFI_STATUS
+MountShellVolume (VOID)
+{
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL *Root;
+  EFI_FILE_PROTOCOL *File;
+  EFI_STATUS Status;
+  UINT64 InfoBuffer[32];
+  EFI_FILE_INFO *Info = (EFI_FILE_INFO *)InfoBuffer;
+  UINTN Size = sizeof (InfoBuffer);
+  UINTN Expected;
+  VOID *Buffer;
+  EFI_HANDLE Volume;
+  EFI_HANDLE Resolved;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_DEVICE_PATH_PROTOCOL *Remaining;
+
+  Status = gBS->HandleProtocol (mDevice, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Fs->OpenVolume (Fs, &Root);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = Root->Open (Root, &File, L"\\SHELL.FV", EFI_FILE_MODE_READ, 0);
+  Root->Close (Root);
+  if (Status == EFI_NOT_FOUND) {
+    return EFI_SUCCESS;
+  }
+
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = File->GetInfo (File, &gEfiFileInfoGuid, &Size, Info);
+  if (EFI_ERROR (Status) || Info->FileSize == 0 || Info->FileSize > SIZE_16MB) {
+    File->Close (File);
+    return EFI_BAD_BUFFER_SIZE;
+  }
+
+  Expected = (UINTN)Info->FileSize;
+  Buffer = AllocatePages (EFI_SIZE_TO_PAGES (Expected));
+  if (Buffer == NULL) {
+    File->Close (File);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Size = Expected;
+  Status = File->Read (File, &Size, Buffer);
+  File->Close (File);
+  if (!EFI_ERROR (Status)) {
+    Status = Size == Expected ? gDS->ProcessFirmwareVolume (Buffer, Size, &Volume) : EFI_BAD_BUFFER_SIZE;
+  }
+
+  if (EFI_ERROR (Status)) {
+    FreePages (Buffer, EFI_SIZE_TO_PAGES (Expected));
+    return Status;
+  }
+
+  // The volume keeps the pages. Verify normal FvFile lookup resolves to this instance.
+  Status = GetFileDevicePathFromAnyFv (&gUefiShellFileGuid, EFI_SECTION_PE32, 0, &Path);
+  if (!EFI_ERROR (Status)) {
+    Remaining = Path;
+    Status = gBS->LocateDevicePath (&gEfiFirmwareVolume2ProtocolGuid, &Remaining, &Resolved);
+    FreePool (Path);
+    if (!EFI_ERROR (Status) && Resolved != Volume) {
+      Status = EFI_ACCESS_DENIED;
+    }
+  }
+
+  Report ("FIXTURE SHELL FV %r\r\n", Status);
+  return Status;
 }
 
 STATIC
@@ -188,6 +273,12 @@ FixtureEntry (
   }
 
   mDevice = Loaded->DeviceHandle;
+  Status = MountShellVolume ();
+  if (EFI_ERROR (Status)) {
+    Report ("FIXTURE SHELL MOUNT %r\r\n", Status);
+    return Status;
+  }
+
   Size = sizeof (Seeded);
   if (EFI_ERROR (gRT->GetVariable (L"Phase2AFixture", &mFixture, NULL, &Size, &Seeded))) {
     Status = Seed (L"\\TARGETA.EFI", L"Fixture disk A");

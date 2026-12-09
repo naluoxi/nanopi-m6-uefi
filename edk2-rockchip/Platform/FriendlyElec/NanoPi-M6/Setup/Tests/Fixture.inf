@@ -17,10 +17,13 @@
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
+  ShellPkg/ShellPkg.dec
 
 [LibraryClasses]
   BaseLib
   DevicePathLib
+  DxeServicesLib
+  DxeServicesTableLib
   MemoryAllocationLib
   PrintLib
   UefiApplicationEntryPoint
@@ -30,8 +33,12 @@
   UefiRuntimeServicesTableLib
 
 [Protocols]
+  gEfiFirmwareVolume2ProtocolGuid
   gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
   gEfiSerialIoProtocolGuid
 
 [Guids]
   gEfiGlobalVariableGuid
+  gEfiFileInfoGuid
+  gUefiShellFileGuid

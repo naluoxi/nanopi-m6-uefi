@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+"""Extract the unchanged FFS/PE payloads by GUID from uncompressed M6 FVMAIN."""
+
+import argparse
+import hashlib
+import struct
+from pathlib import Path
+from uuid import UUID
+
+APPS = {
+    UUID("4ba14f5a-91c3-492c-9beb-c5f771bc2bad"): "NanoPiSetup",
+    UUID("9d18d358-1882-4c0c-b960-a54e451326de"): "NanoPiBootPicker",
+    UUID("7c04a583-9e3e-4f1c-ad65-e05268d0b4d1"): "Shell",
+}
+FIXTURE = UUID("3a6da507-6cb3-47fa-973c-c0f4e845489f")
+
+
+def firmware_files(volume):
+    if volume[40:44] != b"_FVH" or struct.unpack_from("<Q", volume, 32)[0] != len(volume):
+        raise ValueError("bad firmware-volume header")
+    offset, _, extension = struct.unpack_from("<HHH", volume, 48)
+    if extension:
+        offset = max(offset, extension + struct.unpack_from("<I", volume, extension + 16)[0])
+    offset = (offset + 7) & ~7
+    while offset + 24 <= len(volume):
+        header = volume[offset:offset + 24]
+        if header == b"\xff" * 24:
+            break
+        size = int.from_bytes(header[20:23], "little")
+        if not 24 <= size <= len(volume) - offset or size == 0xffffff:
+            raise ValueError(f"invalid FFS at {offset:#x}")
+        yield UUID(bytes_le=header[:16]), volume[offset:offset + size]
+        offset = (offset + size + 7) & ~7
+
+
+def application(file):
+    if file[18] != 9:
+        raise ValueError("expected EFI_FV_FILETYPE_APPLICATION")
+    offset = 24
+    while offset + 4 <= len(file):
+        size = int.from_bytes(file[offset:offset + 3], "little")
+        if not 4 <= size <= len(file) - offset:
+            raise ValueError("invalid FFS section")
+        if file[offset + 3] == 0x10:
+            payload = file[offset + 4:offset + size]
+            pe = struct.unpack_from("<I", payload, 0x3c)[0]
+            if payload[:2] != b"MZ" or payload[pe:pe + 6] != b"PE\0\0\x64\xaa":
+                raise ValueError("expected AArch64 EFI PE")
+            return payload
+        offset = (offset + size + 3) & ~3
+    raise ValueError("missing PE32 section")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("volume", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--shell-volume", action="store_true", help="verify a Shell-only test FV")
+    args = parser.parse_args()
+    targets = {guid: name for guid, name in APPS.items() if not args.shell_volume or name == "Shell"}
+    args.output.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    for guid, file in firmware_files(args.volume.read_bytes()):
+        if guid == FIXTURE or (args.shell_volume and file[18] != 0xf0 and guid not in targets):
+            raise ValueError(f"unexpected FFS {guid}")
+        if guid not in targets:
+            continue
+        if guid in seen:
+            raise ValueError(f"duplicate FFS {guid}")
+        seen.add(guid)
+        binary = application(file)
+        name = targets[guid]
+        (args.output / f"{name}.ffs").write_bytes(file)
+        (args.output / f"{name}.efi").write_bytes(binary)
+        print(f"{hashlib.sha256(binary).hexdigest()}  {name}.efi ({len(binary)} bytes)")
+    if seen != targets.keys():
+        raise ValueError("missing " + ", ".join(targets[guid] for guid in targets.keys() - seen))
+
+
+if __name__ == "__main__":
+    main()
