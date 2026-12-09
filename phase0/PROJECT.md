@@ -28,7 +28,8 @@
 | 0 | 归档、固定上游、构建与审计 |
 | 1A | V1 DT 审计、固件交付 Mainline FDT、原版 ARM64 安装介质与离线基线构建 |
 | 1B | 备用 TF 对照、原版安装器的 USB → 独立 NVMe → 官方内核更新事实验收 |
-| 2 | 文本 Setup、DEL/F12、启动项管理、真实设置的提交与默认恢复 |
+| 2A | 文本 Setup、DEL/F12、启动项管理、配置提交与默认恢复，使用 Mac QEMU/HVF 离线验收 |
+| 2B | 备用 TF 验收 M6 HDMI、UART、物理 USB 键盘、启动快捷键和变量写入 |
 | 3 | Logo、CPU 与外设开关、RTC、iPXE 和 Shell |
 | 4 | 共享本地/UART/网络 TUI，TCP 与 Web TTY |
 | 5 | eMMC Recovery、独立恢复和固件更新 |
@@ -45,3 +46,5 @@ Phase 1 的首个里程碑是确定 V1 板树、必要的驱动/配置和固件 
 Phase 1 的源码子任务从三方树开始。将固件的 Vendor DTB、原板运行 FDT 和 Linus V1 DTS 的节点属性做逐项对照，记录与原理图及 BSP 一致的事实。将 Mainline DTB 以独立 INF 装入 M6 FV，并审计 `PlatformGetDtbFileGuid`、默认模式和 FdtPlatformDxe 的修订路径。在备用卡上优先验证 NVMe/供电、USB Host、安装器控制台、中断/存储和有线网络。用安装器自己的内核及设备枚举证据判断后续要调整的是固件 FDT、发行版配置还是版本范围。
 
 Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板上验收方案](../phase1a/PHASE1B.md)。
+
+Phase 2A 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/RESULTS.md)。Phase 1B 和 2B 等物理设备及明确授权。Phase 3A 离线工作优先确认现有 CPU 设置的可复用接口和 RTC 状态，分别定义读回证据；Shell 已接入 Setup，仍需板上验证，Logo 导入和 iPXE 各自保持独立入口。
