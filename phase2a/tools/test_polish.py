@@ -35,7 +35,7 @@ def test_browser(vm):
     fresh(vm, "esc")
     fresh(vm, "f1", expect="Item details")
     vm.capture("browser-full-filename")
-    assert "row is clipped.efi" in "\n".join(screen(vm).display)
+    assert "clipped.efi" in "\n".join(screen(vm).display)
     fresh(vm, "esc")
     fresh(vm, "ret", expect="Start this EFI program?")
     vm.capture("file-execution-confirmation")

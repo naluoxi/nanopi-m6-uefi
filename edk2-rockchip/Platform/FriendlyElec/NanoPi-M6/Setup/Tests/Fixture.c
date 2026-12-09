@@ -209,7 +209,7 @@ Launch (
     File.Header.Type = MEDIA_DEVICE_PATH;
     File.Header.SubType = MEDIA_PIWG_FW_FILE_DP;
     SetDevicePathNodeLength (&File.Header, sizeof (File));
-    CopyGuid (&File.FvFileName, StrCmp (Name, L"\\PICKER.EFI") == 0 ? &mPickerFile : &mSetupFile);
+    File.FvFileName = StrCmp (Name, L"\\PICKER.EFI") == 0 ? mPickerFile : mSetupFile;
     Path = AppendDevicePathNode (DevicePathFromHandle (mTestVolume), &File.Header);
   } else {
     Path = FileDevicePath (mDevice, Name);
