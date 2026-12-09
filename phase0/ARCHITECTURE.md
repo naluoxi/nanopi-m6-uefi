@@ -32,3 +32,5 @@
 | 自动恢复与存储隔离 | EDK2 Watchdog 接口及标准 BDS 可作为基础；未定位完整运作的 M6 恢复状态机 | 新增 eMMC Recovery、成功标记、失败计数、watchdog、清除和回退。先验收 Recovery 与更新，再研究 Production 隐藏 MMC 和 Runtime 所有权 |
 
 M6 v1.1 的默认兼容模式 PCD 为 Mainline，但板级 FDT 查找函数只处理 Vendor。即使 `devicetree/mainline/upstream` 含某代 SoC 支持，仍需实际有本板树并被 FV 收录和返回。现机 GRUB 显式提供 Debian 使用的 v7.4 来源 V1 DTB，加了 OTG 设置。这个启动事实无法覆盖未改 ISO 依赖的固件 FDT 路径。
+
+Phase 1A 在保留 v1.1 基线的开发分支中追加 M6 V1 Mainline FFS、默认 FDT 和规范内存发布。新版复用状态见 [设备树审计](../phase1a/DEVICETREE.md) 与 [启动路径](../phase1a/BOOT.md)。本页保留 Phase 0 验收时的上游能力快照。

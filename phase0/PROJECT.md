@@ -26,7 +26,8 @@
 | 阶段 | 交付 |
 | --- | --- |
 | 0 | 归档、固定上游、构建与审计 |
-| 1 | V1 DT 审计、固件交付主线 FDT、原版安装介质的 USB → NVMe 基础 |
+| 1A | V1 DT 审计、固件交付 Mainline FDT、原版 ARM64 安装介质与离线基线构建 |
+| 1B | 备用 TF 对照、原版安装器的 USB → 独立 NVMe → 官方内核更新事实验收 |
 | 2 | 文本 Setup、DEL/F12、启动项管理、真实设置的提交与默认恢复 |
 | 3 | Logo、CPU 与外设开关、RTC、iPXE 和 Shell |
 | 4 | 共享本地/UART/网络 TUI，TCP 与 Web TTY |
@@ -42,3 +43,5 @@ Mac 管理源码、产物和 HIL 调度。PVE 的专用 Linux 环境交叉编译
 Phase 1 的首个里程碑是确定 V1 板树、必要的驱动/配置和固件 FDT 交付路径。先做离线 DTS 差异及 dt-schema 编译验证，再在备用卡、读卡器、串口、HDMI/PicoKVM 和独立安装盘就位并获许可时做冷启动。先验证设备枚举和原版安装器到达安装盘选择，再以独立可写 NVMe 完成安装、拔 U 盘、重启和官方仓库更新。原生产 NVMe 数据及现用卡不作为首轮试验介质。记录 RTC 后备电源、PCB 丝印、eMMC 型号和已知良好的恢复介质。第一轮实机结果应能用明确的证据区分固件、安装器和内核失败。
 
 Phase 1 的源码子任务从三方树开始。将固件的 Vendor DTB、原板运行 FDT 和 Linus V1 DTS 的节点属性做逐项对照，记录与原理图及 BSP 一致的事实。将 Mainline DTB 以独立 INF 装入 M6 FV，并审计 `PlatformGetDtbFileGuid`、默认模式和 FdtPlatformDxe 的修订路径。在备用卡上优先验证 NVMe/供电、USB Host、安装器控制台、中断/存储和有线网络。用安装器自己的内核及设备枚举证据判断后续要调整的是固件 FDT、发行版配置还是版本范围。
+
+Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板上验收方案](../phase1a/PHASE1B.md)。
