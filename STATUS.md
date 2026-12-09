@@ -1,0 +1,24 @@
+# Development status
+
+| Stage | Status | Scope |
+| --- | --- | --- |
+| 0 | Accepted offline | Upstream v1.1 pinned, complete baseline build, layout and offline provenance checked. |
+| 1A | Accepted offline | NanoPi M6 V1 Mainline and Vendor DT payloads, default FDT publication and installer audit. |
+| 1B | Waiting for recovery equipment | Original ARM64 ISO, real M6 FDT handoff, NVMe install and distribution kernel upgrade. |
+| 2A | Accepted offline | Six-tab text Setup, Boot#### management, one-time picker and board BDS integration. |
+| 2A.1 | Accepted offline | Layout, text modes, USB hotplug rescan, EFI file browser and interactive acceptance of the production UEFI Shell. |
+| 2B | Waiting for recovery equipment | Physical HDMI, UART, USB keyboard and board BDS hotkeys, boot device enumeration and variable durability. |
+| 3A | Paused | Resume only after approval. See the [handoff](NEXT-SESSION.md). |
+
+## Current reuse and verification
+
+| Capability | Reuse | Evidence or remaining check |
+| --- | --- | --- |
+| Mainline/Vendor FDT | Platform policy plus Rockchip FdtPlatformDxe | Embedded trees, selection and publication tested offline. Original installer boot on M6 is Phase 1B. |
+| Setup and F12 | Board apps, EDK2 text protocols, ConSplitterDxe, GraphicsConsoleDxe, TerminalDxe and BDS | QEMU 80×25/80×50, USB HID and UART interaction passed. DEL, F12, ESC and OsIndications timing on the board are Phase 2B. |
+| Boot#### and device selection | UefiBootManagerLib, EFI variables, Block I/O and Simple File System | Direct EFI start, staged BootOrder, BootNext, firmware-stage persistence, dynamic media and hotplug were exercised on virt. Physical media, OS-runtime persistence and power-loss behavior remain unverified. |
+| Shell | Existing ShellPkg and firmware volume lookup | The exact embedded binary ran from both UI entry points with USB HID and from Tools with serial input. Native RK3588S volume dispatch remains a board test. |
+| CPU and RTC | Upstream CPU/SCMI configuration and RTC services | Next offline candidate once authorized. Start with real setting/readback interfaces and a testable failure path. |
+| Logo, iPXE, network TTY, Secure Boot and Recovery | Existing GOP, network, console and security foundations | Independent planned features. Recovery and updating precede any production storage hiding or Runtime MMC work. |
+
+Further source paths and prior evidence are in the [baseline matrix](phase0/ARCHITECTURE.md), [Setup architecture](phase2a/ARCHITECTURE.md) and [project roadmap](phase0/PROJECT.md).

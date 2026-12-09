@@ -50,3 +50,5 @@ Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板�
 Phase 2A 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/RESULTS.md)。Phase 1B 和 2B 等物理设备及明确授权。Phase 3A 离线工作优先确认现有 CPU 设置的可复用接口和 RTC 状态，分别定义读回证据；Shell 已接入 Setup，仍需板上验证，Logo 导入和 iPXE 各自保持独立入口。
 
 Phase 2A.1 收口工作见 [界面、介质重扫和 Shell 验收](../phase2a/POLISH.md)。先等待该里程碑验收，再决定 Phase 3A 的启动时间。
+
+当前阶段状态及待验收项目见 [开发进度](../STATUS.md)。

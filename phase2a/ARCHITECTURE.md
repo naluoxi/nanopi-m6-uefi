@@ -47,8 +47,10 @@ Future UART and TCP/Web TTY should provide the same EFI console semantics, inclu
 | --- | --- | --- |
 | Six-tab UI and console controls | Board apps, real virt USB HID and TerminalDxe | M6 GOP/video modes, USB keyboard timing, physical UART scan sequences |
 | DEL/F12/ESC and OsIndications | Board BDS source and firmware-volume verified | M6 timing with fast boot and existing Key####, OsIndications and ReadyToBoot behavior, splash transition |
-| Boot editor, picker and settings | Real virt variables, EFI launches, reorder, edit, defaults and persistence | M6 USB/NVMe/MMC boot, Shell from FV, installer and runtime writes |
+| Boot editor, picker and settings | Real virt variables, EFI launches, reorder, edit, defaults and persistence | M6 USB/NVMe/MMC boot, native Shell FV dispatch, installer and runtime writes |
 | CPU, RTC, logo, network, Secure Boot, update, Recovery | Existing platform services and extension points | Add controls when the backend and readback are testable; future network and recovery modules |
 | Mainline/Vendor | Both trees and publication-selection code retained | Phase 1B actual FDT and official media acceptance |
 
 See [build and simulation](TESTING.md) and [Phase 2A results](RESULTS.md).
+
+[Phase 2A.1](POLISH.md) verifies the exact packaged Shell in a controlled firmware volume on virt, F12 USB hotplug rescan and the refined UI. See the [current reuse matrix](../STATUS.md) for the hardware acceptance boundary.

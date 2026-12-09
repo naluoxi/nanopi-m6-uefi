@@ -8,4 +8,4 @@
 - Keep local commits scoped and use Conventional Commits. Publish custom changes only with authorization.
 - When interacting with Cloudflare, use the cf CLI unless the project has a Wrangler configuration file.
 - See [Phase 1A acceptance](phase1a/RESULTS.md) for the current firmware and [Phase 1B](phase1a/PHASE1B.md) for the separate hardware test plan.
-- Current offline Setup evidence is in [Phase 2A.1](phase2a/POLISH.md), with the baseline in [Phase 2A](phase2a/RESULTS.md). Mac virtualization is authorized for the dedicated UEFI-only QEMU/HVF harness. Use the isolated Debian build environment for full builds. Real-board Phase 1B and Phase 2B need separate authorization.
+- Start follow-up work with [the handoff](NEXT-SESSION.md) and [development status](STATUS.md). Current offline Setup evidence is in [Phase 2A.1](phase2a/POLISH.md), with the baseline in [Phase 2A](phase2a/RESULTS.md). Mac virtualization is authorized for the dedicated UEFI-only QEMU/HVF harness. Use the isolated Debian build environment for full builds. Real-board Phase 1B and Phase 2B need separate authorization.
