@@ -143,7 +143,7 @@ WriteSetting (
   UINTN Size;
 
   Size = Restore ? Item->Size : Item->PendingSize;
-  Status = gRT->SetVariable (Item->Name, (EFI_GUID *)Item->Guid,
+  Status = gRT->SetVariable ((CHAR16 *)Item->Name, (EFI_GUID *)Item->Guid,
                             Size != 0 ? Item->Attributes : 0, Size,
                             Restore ? Item->Original : Item->Pending);
   return Size == 0 && Status == EFI_NOT_FOUND ? EFI_SUCCESS : Status;
