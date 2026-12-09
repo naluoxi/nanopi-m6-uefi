@@ -1,0 +1,219 @@
+/** @file
+  UEFI test runner and EFI return target for a private QEMU variable disk.
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+
+#include <Uefi.h>
+#include <Guid/GlobalVariable.h>
+#include <Library/BaseLib.h>
+#include <Library/DevicePathLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/PrintLib.h>
+#include <Library/UefiBootManagerLib.h>
+#include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
+#include <Protocol/LoadedImage.h>
+#include <Protocol/SerialIo.h>
+
+STATIC EFI_SERIAL_IO_PROTOCOL *mSerial;
+STATIC EFI_HANDLE mDevice;
+STATIC EFI_GUID mFixture =
+  { 0x3a6da507, 0x6cb3, 0x47fa, { 0x97, 0x3c, 0xc0, 0xf4, 0xe8, 0x45, 0x48, 0x9f } };
+STATIC EFI_GUID mRockchip =
+  { 0x10f41c33, 0xa468, 0x42cd, { 0x85, 0xee, 0x70, 0x43, 0x21, 0x3f, 0x73, 0xa3 } };
+
+STATIC
+VOID
+Report (
+  IN CONST CHAR8 *Format,
+  ...
+  )
+{
+  VA_LIST Arg;
+  CHAR8 Buffer[512];
+  UINTN Size;
+
+  VA_START (Arg, Format);
+  AsciiVSPrint (Buffer, sizeof (Buffer), Format, Arg);
+  VA_END (Arg);
+  Print (L"%a", Buffer);
+  if (mSerial != NULL) {
+    Size = AsciiStrLen (Buffer);
+    mSerial->Write (mSerial, &Size, Buffer);
+  }
+}
+
+STATIC
+EFI_STATUS
+Seed (
+  IN CHAR16 *Path,
+  IN CHAR16 *Label
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
+  EFI_BOOT_MANAGER_LOAD_OPTION Option;
+  EFI_STATUS Status;
+
+  DevicePath = FileDevicePath (mDevice, Path);
+  if (DevicePath == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  Status = EfiBootManagerInitializeLoadOption (&Option, LoadOptionNumberUnassigned, LoadOptionTypeBoot,
+                                              LOAD_OPTION_ACTIVE, Label, DevicePath, NULL, 0);
+  FreePool (DevicePath);
+  if (!EFI_ERROR (Status)) {
+    Status = EfiBootManagerAddLoadOptionVariable (&Option, MAX_UINTN);
+    Report ("FIXTURE NEW %s=%04x %r\r\n", Label, Option.OptionNumber, Status);
+    EfiBootManagerFreeLoadOption (&Option);
+  }
+
+  return Status;
+}
+
+STATIC
+VOID
+ReportState (VOID)
+{
+  UINT16 Timeout = MAX_UINT16;
+  UINT16 Next = MAX_UINT16;
+  UINT32 Fdt = 0;
+  UINTN Size;
+  UINT16 *Order = NULL;
+  CHAR8 OrderText[200];
+  UINTN Offset = 0;
+
+  Size = sizeof (Timeout);
+  gRT->GetVariable (L"Timeout", &gEfiGlobalVariableGuid, NULL, &Size, &Timeout);
+  Size = sizeof (Next);
+  gRT->GetVariable (L"BootNext", &gEfiGlobalVariableGuid, NULL, &Size, &Next);
+  Size = sizeof (Fdt);
+  gRT->GetVariable (L"FdtCompatMode", &mRockchip, NULL, &Size, &Fdt);
+  Size = 0;
+  GetVariable2 (L"BootOrder", &gEfiGlobalVariableGuid, (VOID **)&Order, &Size);
+  OrderText[0] = 0;
+  for (UINTN Index = 0; Index < Size / sizeof (UINT16) && Offset < sizeof (OrderText) - 6; Index++) {
+    Offset += AsciiSPrint (OrderText + Offset, sizeof (OrderText) - Offset, "%04x,", Order[Index]);
+  }
+
+  if (Order != NULL) {
+    FreePool (Order);
+  }
+
+  Report ("FIXTURE STATE timeout=%u fdt=%u next=%04x order=%a\r\n", Timeout, Fdt, Next, OrderText);
+}
+
+STATIC
+VOID
+Launch (
+  IN EFI_HANDLE ImageHandle,
+  IN CHAR16 *Name
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_HANDLE Child;
+  EFI_STATUS Status;
+
+  Path = FileDevicePath (mDevice, Name);
+  if (Path == NULL) {
+    return;
+  }
+
+  Status = gBS->LoadImage (FALSE, ImageHandle, Path, NULL, 0, &Child);
+  FreePool (Path);
+  if (!EFI_ERROR (Status)) {
+    Status = gBS->StartImage (Child, NULL, NULL);
+  }
+
+  Report ("FIXTURE CHILD %r\r\n", Status);
+}
+
+STATIC
+VOID
+SetRows (
+  IN UINTN Wanted
+  )
+{
+  UINTN Columns;
+  UINTN Rows;
+
+  for (UINTN Mode = 0; Mode < (UINTN)gST->ConOut->Mode->MaxMode; Mode++) {
+    if (!EFI_ERROR (gST->ConOut->QueryMode (gST->ConOut, Mode, &Columns, &Rows)) &&
+        Columns == 80 && Rows == Wanted && !EFI_ERROR (gST->ConOut->SetMode (gST->ConOut, Mode))) {
+      Report ("FIXTURE MODE %ux%u\r\n", Columns, Rows);
+      return;
+    }
+  }
+
+  Report ("FIXTURE MODE UNAVAILABLE %u\r\n", Wanted);
+}
+
+EFI_STATUS
+EFIAPI
+FixtureEntry (
+  IN EFI_HANDLE ImageHandle,
+  IN EFI_SYSTEM_TABLE *SystemTable
+  )
+{
+  EFI_LOADED_IMAGE_PROTOCOL *Loaded;
+  EFI_STATUS Status;
+  CHAR16 *Path;
+  EFI_INPUT_KEY Key;
+  UINTN Index;
+  UINTN Size;
+  UINT8 Seeded;
+  CHAR16 *App;
+
+  Status = gBS->HandleProtocol (ImageHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  gBS->LocateProtocol (&gEfiSerialIoProtocolGuid, NULL, (VOID **)&mSerial);
+  Path = ConvertDevicePathToText (Loaded->FilePath, FALSE, FALSE);
+  if (Path != NULL) {
+    if (StrStr (Path, L"TARGET") != NULL) {
+      Report ("FIXTURE TARGET ENTERED %s\r\n", Path);
+      FreePool (Path);
+      return EFI_SUCCESS;
+    }
+
+    FreePool (Path);
+  }
+
+  mDevice = Loaded->DeviceHandle;
+  Size = sizeof (Seeded);
+  if (EFI_ERROR (gRT->GetVariable (L"Phase2AFixture", &mFixture, NULL, &Size, &Seeded))) {
+    Status = Seed (L"\\TARGETA.EFI", L"Fixture disk A");
+    if (!EFI_ERROR (Status)) {
+      Status = Seed (L"\\TARGETB.EFI", L"Fixture disk B");
+    }
+
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Seeded = 1;
+    gRT->SetVariable (L"Phase2AFixture", &mFixture, EFI_VARIABLE_NON_VOLATILE |
+                      EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof (Seeded), &Seeded);
+  }
+
+  SetRows (25);
+  ReportState ();
+  App = L"\\SETUP.EFI";
+  for (;;) {
+    Launch (ImageHandle, App);
+    ReportState ();
+    Report ("FIXTURE READY: Enter=Setup F12=Picker 5=80x50\r\n");
+    do {
+      gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
+      Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
+    } while (Status == EFI_NOT_READY);
+
+    App = Key.ScanCode == SCAN_F12 ? L"\\PICKER.EFI" : L"\\SETUP.EFI";
+    if (Key.UnicodeChar == L'5') {
+      SetRows (50);
+    }
+  }
+}

@@ -1,0 +1,37 @@
+## @file
+#  QEMU-only runner for the unmodified Setup and Picker binaries.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = SetupFixture
+  FILE_GUID                      = 3a6da507-6cb3-47fa-973c-c0f4e845489f
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FixtureEntry
+
+[Sources]
+  Fixture.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DevicePathLib
+  MemoryAllocationLib
+  PrintLib
+  UefiApplicationEntryPoint
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSerialIoProtocolGuid
+
+[Guids]
+  gEfiGlobalVariableGuid

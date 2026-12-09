@@ -122,6 +122,9 @@
 
   $(PLATFORM_DIRECTORY)/Setup/NanoPiSetup.inf
   $(PLATFORM_DIRECTORY)/Setup/NanoPiBootPicker.inf
+!ifdef NANOPI_SETUP_TEST
+  $(PLATFORM_DIRECTORY)/Setup/Tests/Fixture.inf
+!endif
 
   # Splash screen logo
   $(VENDOR_DIRECTORY)/Drivers/LogoDxe/LogoDxe.inf
