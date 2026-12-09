@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -27,6 +28,7 @@ class Qemu:
         self.channel = None
         self.serial = None
         self.serial_reader = None
+        self.socket_dir = None
         self.offset = 0
 
     def start(self, run):
@@ -45,11 +47,14 @@ class Qemu:
         vars_fd = self.output / "variables.fd"
         if not vars_fd.exists():
             shutil.copyfile(self.firmware / "edk2-arm-vars.fd", vars_fd)
+        # macOS limits Unix socket addresses to 103 bytes.
+        self.socket_dir = tempfile.TemporaryDirectory(prefix="m6-uefi-", dir="/tmp")
+        sockets = Path(self.socket_dir.name)
         command = [
             str(self.qemu), "-machine", "virt,accel=hvf,gic-version=3",
             "-cpu", "host", "-smp", "1", "-m", "512", "-display", "none",
-            "-monitor", "none", "-qmp", "unix:qmp.sock,server=on,wait=off",
-            "-chardev", "socket,id=terminal,path=serial.sock,server=on,wait=off,logfile=serial.log",
+            "-monitor", "none", "-qmp", f"unix:{sockets / 'qmp.sock'},server=on,wait=off",
+            "-chardev", f"socket,id=terminal,path={sockets / 'serial.sock'},server=on,wait=off,logfile=serial.log",
             "-serial", "chardev:terminal", "-nic", "none", "-no-reboot",
             "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={self.firmware / 'edk2-aarch64-code.fd'}",
             "-drive", f"if=pflash,unit=1,format=raw,file={vars_fd}",
@@ -82,7 +87,7 @@ class Qemu:
                 raise RuntimeError((self.run / "qemu.log").read_text())
             client = socket.socket(socket.AF_UNIX)
             try:
-                client.connect(str(self.run / name))
+                client.connect(str(Path(self.socket_dir.name) / name))
                 return client
             except OSError:
                 client.close()
@@ -171,6 +176,8 @@ class Qemu:
                 stream.close()
         if self.serial_reader:
             self.serial_reader.join()
+        if self.socket_dir:
+            self.socket_dir.cleanup()
 
     def __enter__(self):
         return self
