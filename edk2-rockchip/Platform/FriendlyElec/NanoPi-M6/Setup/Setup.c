@@ -310,34 +310,50 @@ DrawPage (
 {
   SETUP_CONSOLE *Console = &Setup->Console;
   CONST PAGE *Page = &mPages[Tab];
-  CONST CHAR16 *Help = Page->Rows[Row].Help;
-  UINTN Pane = Console->Columns * 2 / 3;
-  UINTN Width = Console->Columns - Pane - 2;
+  BOOLEAN Split = Console->Columns >= 72;
+  UINTN Divider = Console->Columns - MAX (24, Console->Columns / 3) - 1;
+  UINTN Width = Split ? Divider - 3 : Console->Columns - 4;
+  UINTN LabelWidth = MIN (27, Width / 2 + 2);
+  UINTN HelpRow = Split ? 5 : Console->Rows - 7;
+  UINTN HelpCol = Split ? Divider + 2 : 2;
+  UINTN LastRow = Split ? Console->Rows - 4 : HelpRow - 2;
+  UINTN Visible = LastRow - 4;
   UINTN Index;
   UINTN Col;
   UINTN First;
-  UINTN Visible = Console->Rows - 8;
-  UINTN Offset;
   UINTN Length;
+  UINTN ScreenRow;
   CHAR16 Main[10][100];
   CHAR16 Value[100];
-  CHAR16 Line[160];
+  CHAR16 Label[64];
   UINTN Attr;
+  UINTN Gap = Console->Columns < 64 ? 0 : (Console->Columns - 44) / 10;
 
-  DrawFrame (Console, L"", L"F1 Help   F5/F6 Change   F9 Defaults   F10 Save & Exit   Esc Back");
-  Col = 1;
+  DrawFrame (Console, L"", L"Left/Right Tabs  Up/Down Items  Enter Open  Esc Back");
+  DrawLine (Console, Console->Rows - 1, 0, Console->Columns, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLUE),
+            L"F1 Help  F5/F6 Change  F7 Size  F9 Defaults  F10 Save & Exit");
+  Col = 2;
   for (Index = 0; Index < ARRAY_SIZE (mPages); Index++) {
     Length = StrLen (mPages[Index].Title) + 2;
-    UnicodeSPrint (Line, sizeof (Line), L" %s ", mPages[Index].Title);
+    UnicodeSPrint (Label, sizeof (Label), L" %s ", mPages[Index].Title);
     DrawLine (Console, 1, Col, Length,
               EFI_TEXT_ATTR (Index == Tab ? EFI_BLACK : EFI_WHITE, Index == Tab ? EFI_LIGHTGRAY : EFI_BLUE),
-              Line);
-    Col += Length;
+              Label);
+    Col += Length + Gap;
   }
 
-  DrawLine (Console, 3, 2, Pane - 3, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY),
-            SettingsChanged (Setup) ? L"Pending changes" : L"Saved settings");
-  DrawLine (Console, 3, Pane, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), L"Item Help");
+  if (Split) {
+    DrawRule (Console, 2, Divider);
+    for (Index = 3; Index < Console->Rows - 3; Index++) {
+      DrawLine (Console, Index, Divider, 1, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), L"|");
+    }
+    DrawRule (Console, Console->Rows - 3, Divider);
+  } else {
+    DrawRule (Console, HelpRow - 2, 0);
+  }
+
+  DrawLine (Console, HelpRow - 2 + (Split ? 0 : 1), HelpCol, Console->Columns - HelpCol - 2,
+            EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), L"Item Help");
 
   if (Tab == 0) {
     MainValues (Setup, Main);
@@ -350,45 +366,24 @@ DrawPage (
       StrCpyS (Value, ARRAY_SIZE (Value), Main[Index]);
     }
 
-    if (Value[0] != 0) {
-      UnicodeSPrint (Line, sizeof (Line), L"%-23s %s", Page->Rows[Index].Label, Value);
-    } else {
-      UnicodeSPrint (Line, sizeof (Line), L"> %s", Page->Rows[Index].Label);
-    }
-
     Attr = Index == Row ? EFI_TEXT_ATTR (EFI_WHITE, EFI_BLUE) :
            EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Page->Rows[Index].Action == SecureState) ?
                           EFI_DARKGRAY : EFI_BLACK, EFI_LIGHTGRAY);
-    DrawLine (Console, 5 + Index - First, 2, Pane - 3, Attr, Line);
+    ScreenRow = 4 + Index - First;
+    if (Value[0] != 0) {
+      DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
+      DrawLine (Console, ScreenRow, 2 + LabelWidth, Width - LabelWidth, Attr, Value);
+    } else {
+      UnicodeSPrint (Label, sizeof (Label), L"> %s", Page->Rows[Index].Label);
+      DrawLine (Console, ScreenRow, 2, Width, Attr, Label);
+    }
   }
 
-  Width = MIN (Width, ARRAY_SIZE (Line) - 1);
-  if (Width == 0) {
-    return;
-  }
-
-  Length = StrLen (Help);
-  Offset = 0;
-  for (Index = 5; Index + 3 < Console->Rows && Offset < Length; Index++) {
-    UINTN Chunk = MIN (Length - Offset, Width);
-    if (Offset + Chunk < Length) {
-      UINTN Split = Chunk;
-      while (Split > 0 && Help[Offset + Split] != L' ') {
-        Split--;
-      }
-
-      if (Split > 0) {
-        Chunk = Split;
-      }
-    }
-
-    CopyMem (Line, Help + Offset, Chunk * sizeof (CHAR16));
-    Line[Chunk] = 0;
-    DrawLine (Console, Index, Pane, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Line);
-    Offset += Chunk;
-    if (Help[Offset] == L' ') {
-      Offset++;
-    }
+  DrawWrapped (Console, HelpRow, HelpCol, Console->Columns - HelpCol - 2,
+               Split ? Console->Rows - HelpRow - 5 : 3, Page->Rows[Row].Help, 0);
+  if (SettingsChanged (Setup)) {
+    DrawLine (Console, Console->Rows - 4, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY),
+              L"* Pending changes");
   }
 }
 
@@ -430,7 +425,15 @@ RunSetup (
     Key = ReadKey (&Setup.Console);
     Action = mPages[Tab].Rows[Rows[Tab]].Action;
     if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      RunAction (&Setup, Action);
+      if (Tab == 0 && Action == NoAction) {
+        CHAR16 Values[10][100];
+
+        MainValues (&Setup, Values);
+        Message (&Setup.Console, mPages[Tab].Rows[Rows[Tab]].Label, Values[Rows[Tab]]);
+      } else {
+        RunAction (&Setup, Action);
+      }
+
       continue;
     }
 
@@ -452,11 +455,15 @@ RunSetup (
         }
         break;
       case SCAN_F1:
-        Message (&Setup.Console, L"Setup Help", L"Left and right change pages. Up and down select fields. Enter opens a field, and F5/F6 change supported settings. F9 stages defaults. F10 saves and exits.");
+        Message (&Setup.Console, L"Setup Help",
+                 L"Left/Right change pages. Up/Down select items. Enter opens a field. F5/F6 change supported settings. F9 stages defaults. F10 saves and exits.");
         break;
       case SCAN_F5:
       case SCAN_F6:
         Adjust (&Setup, Action, Key.ScanCode == SCAN_F6);
+        break;
+      case SCAN_F7:
+        ToggleConsoleMode (&Setup.Console);
         break;
       case SCAN_F9:
         RunAction (&Setup, Defaults);
@@ -470,6 +477,10 @@ RunSetup (
       default:
         break;
     }
+  }
+
+  if (gST->ConOut->Mode->Mode != Setup.Console.OriginalMode) {
+    gST->ConOut->SetMode (gST->ConOut, (UINTN)Setup.Console.OriginalMode);
   }
 
   gST->ConOut->SetAttribute (gST->ConOut, Attribute);

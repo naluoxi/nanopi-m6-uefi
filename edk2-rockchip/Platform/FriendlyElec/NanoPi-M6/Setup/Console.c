@@ -21,6 +21,7 @@ ConsoleOpen (
     return EFI_UNSUPPORTED;
   }
 
+  Console->OriginalMode = gST->ConOut->Mode->Mode;
   Status = gST->ConOut->QueryMode (
                           gST->ConOut,
                           gST->ConOut->Mode->Mode,
@@ -42,6 +43,56 @@ ConsoleOpen (
          (VOID **)&Console->InputEx
          );
   return EFI_SUCCESS;
+}
+
+VOID
+ToggleConsoleMode (
+  IN OUT SETUP_CONSOLE *Console
+  )
+{
+  EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *Out = gST->ConOut;
+  UINTN Best = (UINTN)Console->OriginalMode;
+  UINTN BestColumns;
+  UINTN BestRows;
+  UINTN Columns;
+  UINTN Rows;
+  CHAR16 *Line;
+
+  if (EFI_ERROR (Out->QueryMode (Out, Best, &BestColumns, &BestRows))) {
+    return;
+  }
+
+  if (Out->Mode->Mode == Console->OriginalMode) {
+    for (INT32 Mode = 0; Mode < Out->Mode->MaxMode; Mode++) {
+      if (!EFI_ERROR (Out->QueryMode (Out, (UINTN)Mode, &Columns, &Rows)) &&
+          Columns >= 50 && Rows >= 15 && Columns * Rows > BestColumns * BestRows) {
+        Best = (UINTN)Mode;
+        BestColumns = Columns;
+        BestRows = Rows;
+      }
+    }
+  }
+
+  if (Best == (UINTN)Out->Mode->Mode) {
+    Message (Console, L"Console mode", L"No larger mode is shared by the active text consoles.");
+    return;
+  }
+
+  Line = AllocatePool ((BestColumns + 1) * sizeof (CHAR16));
+  if (Line == NULL) {
+    return;
+  }
+
+  if (EFI_ERROR (Out->SetMode (Out, Best))) {
+    FreePool (Line);
+    Message (Console, L"Console mode", L"The active text consoles could not switch mode.");
+    return;
+  }
+
+  FreePool (Console->Line);
+  Console->Line = Line;
+  Console->Columns = BestColumns;
+  Console->Rows = BestRows;
 }
 
 VOID
@@ -69,6 +120,10 @@ DrawLine (
                            (Text[Index] >= 32 && Text[Index] <= 126 ? Text[Index] : L'?');
   }
 
+  if (Width > 3 && Text[Length] != 0) {
+    CopyMem (Console->Line + Width - 3, L"...", 3 * sizeof (CHAR16));
+  }
+
   Console->Line[Width] = L'\0';
   gST->ConOut->SetAttribute (gST->ConOut, Attr);
   gST->ConOut->SetCursorPosition (gST->ConOut, Col, Row);
@@ -83,16 +138,95 @@ DrawFrame (
   )
 {
   UINTN Row;
+  UINTN Left;
 
   gST->ConOut->EnableCursor (gST->ConOut, FALSE);
-  DrawLine (Console, 0, 0, Console->Columns, BACKGROUND, SETUP_NAME);
+  DrawLine (Console, 0, 0, Console->Columns, BACKGROUND, L"");
+  Left = (Console->Columns - 1 - StrLen (SETUP_NAME)) / 2;
+  DrawLine (Console, 0, Left, StrLen (SETUP_NAME), BACKGROUND, SETUP_NAME);
   DrawLine (Console, 1, 0, Console->Columns, BACKGROUND, Title);
-  for (Row = 2; Row + 2 < Console->Rows; Row++) {
-    DrawLine (Console, Row, 0, Console->Columns, CONTENT, L"");
+  DrawRule (Console, 2, 0);
+  for (Row = 3; Row + 3 < Console->Rows; Row++) {
+    DrawLine (Console, Row, 0, Console->Columns, CONTENT, L"|");
+    DrawLine (Console, Row, Console->Columns - 2, 1, CONTENT, L"|");
   }
 
+  DrawRule (Console, Console->Rows - 3, 0);
   DrawLine (Console, Console->Rows - 2, 0, Console->Columns, BACKGROUND, Footer);
   DrawLine (Console, Console->Rows - 1, 0, Console->Columns, BACKGROUND, L"");
+}
+
+VOID
+DrawRule (
+  IN SETUP_CONSOLE *Console,
+  IN UINTN Row,
+  IN UINTN Divider
+  )
+{
+  UINTN Right = Console->Columns - 2;
+
+  for (UINTN Index = 0; Index <= Right; Index++) {
+    Console->Line[Index] = (Index == 0 || Index == Divider || Index == Right) ? L'+' : L'-';
+  }
+
+  Console->Line[Right + 1] = 0;
+  gST->ConOut->SetAttribute (gST->ConOut, CONTENT);
+  gST->ConOut->SetCursorPosition (gST->ConOut, 0, Row);
+  gST->ConOut->OutputString (gST->ConOut, Console->Line);
+}
+
+UINTN
+DrawWrapped (
+  IN SETUP_CONSOLE *Console,
+  IN UINTN Row,
+  IN UINTN Col,
+  IN UINTN Width,
+  IN UINTN Rows,
+  IN CONST CHAR16 *Text,
+  IN UINTN Skip
+  )
+{
+  CHAR16 Line[256];
+  UINTN Lines = 0;
+  UINTN Count;
+  UINTN Split;
+
+  Width = MIN (Width, ARRAY_SIZE (Line) - 1);
+  while (*Text != 0) {
+    Count = 0;
+    while (Count < Width && Text[Count] != 0 && Text[Count] != L'\n') {
+      Count++;
+    }
+
+    if (Count == Width && Text[Count] != L' ' && Text[Count] != 0) {
+      Split = Count;
+      while (Split != 0 && Text[Split] != L' ') {
+        Split--;
+      }
+
+      if (Split != 0) {
+        Count = Split;
+      }
+    }
+
+    if (Lines >= Skip && Lines - Skip < Rows) {
+      CopyMem (Line, Text, Count * sizeof (CHAR16));
+      Line[Count] = 0;
+      DrawLine (Console, Row + Lines - Skip, Col, Width, CONTENT, Line);
+    }
+
+    Lines++;
+    Text += Count;
+    while (*Text == L' ') {
+      Text++;
+    }
+
+    if (*Text == L'\n') {
+      Text++;
+    }
+  }
+
+  return Lines;
 }
 
 EFI_INPUT_KEY
@@ -141,23 +275,8 @@ ShowDialog (
   IN CONST CHAR16 *Footer
   )
 {
-  UINTN Row;
-  UINTN Width;
-  UINTN Offset;
-  UINTN Length;
-  CHAR16 Line[128];
-
   DrawFrame (Console, Title, Footer);
-  Width = MIN (ARRAY_SIZE (Line) - 1, Console->Columns - 4);
-  Offset = 0;
-  Length = StrLen (Text);
-  for (Row = 4; (Row + 3 < Console->Rows) && (Offset < Length); Row++) {
-    UINTN Count = MIN (Width, Length - Offset);
-    CopyMem (Line, Text + Offset, Count * sizeof (CHAR16));
-    Line[Count] = L'\0';
-    DrawLine (Console, Row, 2, Width, CONTENT, Line);
-    Offset += Count;
-  }
+  DrawWrapped (Console, 4, 2, Console->Columns - 4, Console->Rows - 10, Text, 0);
 }
 
 BOOLEAN
@@ -198,10 +317,19 @@ Message (
   )
 {
   EFI_INPUT_KEY Key;
+  UINTN First = 0;
+  UINTN Rows = Console->Rows - 8;
+  UINTN Lines;
 
-  ShowDialog (Console, Title, Text, L"Enter / Esc Back");
   do {
+    DrawFrame (Console, Title, L"PgUp/PgDn Scroll   Enter/Esc Back");
+    Lines = DrawWrapped (Console, 4, 2, Console->Columns - 4, Rows, Text, First);
     Key = ReadKey (Console);
+    if (Key.ScanCode == SCAN_PAGE_DOWN && First + Rows < Lines) {
+      First += Rows;
+    } else if (Key.ScanCode == SCAN_PAGE_UP) {
+      First = First >= Rows ? First - Rows : 0;
+    }
   } while ((Key.ScanCode != SCAN_ESC) && (Key.UnicodeChar != CHAR_CARRIAGE_RETURN));
 }
 
@@ -253,6 +381,102 @@ EditText (
   }
 }
 
+VOID
+MoveSelection (
+  IN OUT UINTN *Selected,
+  IN OUT UINTN *First,
+  IN UINTN Count,
+  IN UINTN Visible,
+  IN UINT16 ScanCode
+  )
+{
+  switch (ScanCode) {
+    case SCAN_UP:
+      if (*Selected > 0) {
+        (*Selected)--;
+      }
+      break;
+    case SCAN_DOWN:
+      *Selected = MIN (*Selected + 1, Count - 1);
+      break;
+    case SCAN_PAGE_UP:
+      *Selected = *Selected >= Visible ? *Selected - Visible : 0;
+      break;
+    case SCAN_PAGE_DOWN:
+      *Selected = MIN (*Selected + Visible, Count - 1);
+      break;
+    case SCAN_HOME:
+      *Selected = 0;
+      break;
+    case SCAN_END:
+      *Selected = Count - 1;
+      break;
+  }
+
+  if (*Selected < *First) {
+    *First = *Selected;
+  } else if (*Selected >= *First + Visible) {
+    *First = *Selected - Visible + 1;
+  }
+}
+
+UINTN
+PickListAt (
+  IN SETUP_CONSOLE *Console,
+  IN CONST CHAR16 *Title,
+  IN CONST CHAR16 *Context OPTIONAL,
+  IN CONST CHAR16 *CONST *Items,
+  IN UINTN Count
+  )
+{
+  UINTN Pick;
+  UINTN First;
+  UINTN Row;
+  UINTN Top = Context == NULL ? 3 : 5;
+  UINTN Visible = Console->Rows - Top - 4;
+  CHAR16 Position[48];
+  UINTN Width;
+  EFI_INPUT_KEY Key;
+
+  if (Count == 0) {
+    Message (Console, Title, L"No items are available.");
+    return MAX_UINTN;
+  }
+
+  Pick = 0;
+  First = 0;
+  for (;;) {
+    DrawFrame (Console, Title, L"Up/Down Select  PgUp/PgDn Scroll  F1 Details  Enter Open  Esc Back");
+    if (Context != NULL) {
+      Width = Console->Columns - 4;
+      DrawLine (Console, 3, 2, Width, CONTENT, Context);
+    }
+
+    do {
+      for (Row = 0; Row < Visible; Row++) {
+        DrawLine (Console, Row + Top, 2, Console->Columns - 4,
+                  First + Row == Pick ? SELECTED : CONTENT,
+                  First + Row < Count ? Items[First + Row] : L"");
+      }
+
+      UnicodeSPrint (Position, sizeof (Position), L"%u / %u", Pick + 1, Count);
+      DrawLine (Console, Console->Rows - 4, 2, Console->Columns - 4, CONTENT, Position);
+      Key = ReadKey (Console);
+      if (Key.ScanCode == SCAN_ESC) {
+        return MAX_UINTN;
+      }
+
+      if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+        return Pick;
+      }
+
+      MoveSelection (&Pick, &First, Count, Visible, Key.ScanCode);
+    } while (Key.ScanCode != SCAN_F1);
+
+    Message (Console, L"Item details", Items[Pick]);
+  }
+}
+
 UINTN
 PickList (
   IN SETUP_CONSOLE *Console,
@@ -261,47 +485,5 @@ PickList (
   IN UINTN Count
   )
 {
-  UINTN Pick;
-  UINTN First;
-  UINTN Row;
-  UINTN Visible;
-  EFI_INPUT_KEY Key;
-
-  if (Count == 0) {
-    Message (Console, Title, L"No items are available.");
-    return MAX_UINTN;
-  }
-
-  DrawFrame (Console, Title, L"Up/Down Select    Enter Open    Esc Back");
-  Pick = 0;
-  First = 0;
-  Visible = Console->Rows - 6;
-  for (;;) {
-    for (Row = 0; Row < Visible; Row++) {
-      DrawLine (Console, Row + 3, 2, Console->Columns - 4,
-                First + Row == Pick ? SELECTED : CONTENT,
-                First + Row < Count ? Items[First + Row] : L"");
-    }
-
-    Key = ReadKey (Console);
-    if (Key.ScanCode == SCAN_ESC) {
-      return MAX_UINTN;
-    }
-
-    if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      return Pick;
-    }
-
-    if ((Key.ScanCode == SCAN_DOWN) && (Pick + 1 < Count)) {
-      Pick++;
-    } else if ((Key.ScanCode == SCAN_UP) && (Pick > 0)) {
-      Pick--;
-    }
-
-    if (Pick < First) {
-      First = Pick;
-    } else if (Pick >= First + Visible) {
-      First = Pick - Visible + 1;
-    }
-  }
+  return PickListAt (Console, Title, NULL, Items, Count);
 }

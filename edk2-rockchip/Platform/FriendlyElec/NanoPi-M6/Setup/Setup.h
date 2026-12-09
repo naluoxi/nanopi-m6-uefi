@@ -26,6 +26,7 @@
 typedef struct {
   UINTN                              Columns;
   UINTN                              Rows;
+  INT32                              OriginalMode;
   EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL   *InputEx;
   CHAR16                             *Line;
 } SETUP_CONSOLE;
@@ -63,14 +64,20 @@ typedef enum {
 } PICK_MODE;
 
 EFI_STATUS ConsoleOpen (OUT SETUP_CONSOLE *Console);
+VOID ToggleConsoleMode (IN OUT SETUP_CONSOLE *Console);
 VOID DrawLine (IN SETUP_CONSOLE *Console, IN UINTN Row, IN UINTN Col, IN UINTN Width, IN UINTN Attr, IN CONST CHAR16 *Text);
 VOID DrawFrame (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Footer);
+VOID DrawRule (IN SETUP_CONSOLE *Console, IN UINTN Row, IN UINTN Divider);
+UINTN DrawWrapped (IN SETUP_CONSOLE *Console, IN UINTN Row, IN UINTN Col, IN UINTN Width, IN UINTN Rows, IN CONST CHAR16 *Text, IN UINTN Skip);
 EFI_INPUT_KEY ReadKey (IN SETUP_CONSOLE *Console);
 BOOLEAN Confirm (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Text);
 VOID Message (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Text);
 VOID StatusMessage (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN EFI_STATUS Status);
 BOOLEAN EditText (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN OUT CHAR16 *Text, IN UINTN Capacity);
 UINTN PickList (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *CONST *Items, IN UINTN Count);
+
+UINTN PickListAt (IN SETUP_CONSOLE *Console, IN CONST CHAR16 *Title, IN CONST CHAR16 *Context OPTIONAL, IN CONST CHAR16 *CONST *Items, IN UINTN Count);
+VOID MoveSelection (IN OUT UINTN *Selected, IN OUT UINTN *First, IN UINTN Count, IN UINTN Visible, IN UINT16 ScanCode);
 
 EFI_STATUS SettingsOpen (IN OUT SETUP *Setup);
 VOID SettingsClose (IN OUT SETUP *Setup);
@@ -89,6 +96,8 @@ typedef struct {
   CHAR16                   *Label;
 } BOOT_MEDIA;
 
+VOID DescribeDevice (IN EFI_DEVICE_PATH_PROTOCOL *Path OPTIONAL, IN EFI_FILE_PROTOCOL *Root OPTIONAL, OUT CHAR16 *Label, IN UINTN LabelSize);
+EFI_STATUS GetShellPath (OUT EFI_DEVICE_PATH_PROTOCOL **Path);
 EFI_STATUS DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count);
 VOID FreeBootMedia (IN BOOT_MEDIA *Media OPTIONAL, IN UINTN Count);
 VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);

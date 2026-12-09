@@ -66,7 +66,7 @@ MainValues (
     UnicodeSPrint (Values[3], sizeof (Values[3]), L"%s", Build);
   }
 
-  StrCpyS (Values[4], 100, L"ARM64 / RK3588S platform target");
+  StrCpyS (Values[4], 100, L"ARM64 / RK3588S");
   Cores = 0;
   MemoryKiB = 0;
   Status = gBS->LocateProtocol (&gEfiSmbiosProtocolGuid, NULL, (VOID **)&Smbios);
