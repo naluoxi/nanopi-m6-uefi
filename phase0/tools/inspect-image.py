@@ -83,7 +83,7 @@ def read_fit(path, external_data_base):
         yield name, offset, size, expected
 
 
-def inspect(image, extract):
+def inspect(image):
     partitions = check_gpt(image)
     require(image[IDBLOCK_OFFSET:IDBLOCK_OFFSET + 4] == b"RKNS", "IDB marker missing")
     magic, header_size = struct.unpack_from(">II", image, FIT_OFFSET)
@@ -110,15 +110,19 @@ def inspect(image, extract):
                 require(len(payload) == size, f"{name}: truncated FIT data")
                 require(sha256(payload) == expected, f"{name}: SHA-256 mismatch")
                 require(offset + size <= NVDATA_OFFSET, f"{name}: overlaps variable area")
-                if extract is not None:
-                    (extract / name).write_bytes(payload)
             components[name] = {"offset": offset, "declared_bytes": size,
                                 "present_bytes": len(payload), "sha256": sha256(payload)}
             prev_end = offset + size
     edk2 = components["edk2"]
     require(edk2["declared_bytes"] == 0x500000, "unexpected EDK2 FV size")
-    require(image[edk2["offset"] + 40:edk2["offset"] + 44] == b"_FVH",
-            "EDK2 FV signature missing")
+    fv_start = edk2["offset"]
+    fv_length, signature, _, fv_header_length = struct.unpack_from("<Q4sIH", image, fv_start + 32)
+    require(signature == b"_FVH" and fv_length == edk2["declared_bytes"],
+            "invalid EDK2 FV signature or length")
+    require(56 <= fv_header_length <= fv_length and fv_header_length % 2 == 0,
+            "invalid EDK2 FV header length")
+    fv_header_words = struct.unpack_from(f"<{fv_header_length // 2}H", image, fv_start)
+    require(sum(fv_header_words) % 65536 == 0, "EDK2 FV header checksum mismatch")
     return {"bytes": len(image), "sha256": sha256(image), "gpt": partitions,
             "idblock_offset": IDBLOCK_OFFSET, "fit_offset": FIT_OFFSET,
             "fit_header_bytes": header_size, "components": components}
@@ -129,10 +133,21 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("--extract", type=Path, help="create a new directory for FIT payloads")
     args = parser.parse_args()
-    require(stat.S_ISREG(args.image.stat().st_mode), "input must be a regular file")
-    if args.extract is not None:
-        args.extract.mkdir()
-    print(json.dumps(inspect(args.image.read_bytes(), args.extract), indent=2))
+    try:
+        metadata = args.image.stat()
+        require(stat.S_ISREG(metadata.st_mode), "input must be a regular file")
+        require(FIT_OFFSET + 40 <= metadata.st_size <= 0x800000, "unexpected input image size")
+        image = args.image.read_bytes()
+        report = inspect(image)
+        if args.extract is not None:
+            args.extract.mkdir()
+            for name, component in report["components"].items():
+                if name != "nvdata":
+                    start = component["offset"]
+                    (args.extract / name).write_bytes(image[start:start + component["present_bytes"]])
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"{error}\n")
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

@@ -31,7 +31,10 @@ mkdir "$evidence_dir"
 printf '%s\n' "$submodules" > "$evidence_dir/submodules.txt"
 git rev-parse HEAD > "$evidence_dir/upstream-commit.txt"
 
-export LC_ALL=C TZ=UTC MAKEFLAGS=-j2
+export LC_ALL=C TZ=UTC
+# EDK2 schedules modules itself. Its generated FFS rules rely on serial make
+# within a module because DEBUG/*.efi is a side effect of another rule.
+unset MAKEFLAGS MFLAGS
 {
     date -u --iso-8601=seconds
     uname -m
