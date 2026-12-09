@@ -199,12 +199,102 @@ MoveOption (
 
 STATIC
 VOID
+ShowBootDetails (
+  IN SETUP_CONSOLE *Console,
+  IN CONST EFI_BOOT_MANAGER_LOAD_OPTION *Option OPTIONAL,
+  IN EFI_DEVICE_PATH_PROTOCOL *Path,
+  IN CONST CHAR16 *Label
+  )
+{
+  CHAR16 *PathText;
+  CHAR16 *Text;
+  CHAR16 Id[48];
+  UINTN Size;
+
+  if (Option != NULL) {
+    UnicodeSPrint (Id, sizeof (Id), L"Boot%04x (%s)", Option->OptionNumber,
+                   (Option->Attributes & LOAD_OPTION_ACTIVE) != 0 ? L"active" : L"inactive");
+  } else {
+    StrCpyS (Id, ARRAY_SIZE (Id), L"Session-only option");
+  }
+
+  PathText = ConvertDevicePathToText (Path, FALSE, FALSE);
+  Size = StrSize (Id) + StrSize (Label) + (PathText != NULL ? StrSize (PathText) : sizeof (L"Not available")) +
+         sizeof (L"\n\nEFI device path:\n");
+  Text = AllocatePool (Size);
+  if (Text != NULL) {
+    UnicodeSPrint (Text, Size, L"%s\n%s\nEFI device path:\n%s", Id, Label,
+                   PathText != NULL ? PathText : L"Not available");
+    Message (Console, L"EFI device path", Text);
+    FreePool (Text);
+  }
+
+  if (PathText != NULL) {
+    FreePool (PathText);
+  }
+}
+
+STATIC
+BOOLEAN
+IsShellPath (
+  IN EFI_DEVICE_PATH_PROTOCOL *Path
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+
+  for (Node = Path; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+    if (DevicePathType (Node) == MEDIA_DEVICE_PATH &&
+        DevicePathSubType (Node) == MEDIA_PIWG_FW_FILE_DP &&
+        DevicePathNodeLength (Node) == sizeof (MEDIA_FW_VOL_FILEPATH_DEVICE_PATH) &&
+        CompareGuid (&((MEDIA_FW_VOL_FILEPATH_DEVICE_PATH *)Node)->FvFileName, &gUefiShellFileGuid)) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+STATIC
+BOOLEAN
+HasMediaOption (
+  IN EFI_BOOT_MANAGER_LOAD_OPTION *Options,
+  IN UINTN Count,
+  IN EFI_DEVICE_PATH_PROTOCOL *Path
+  )
+{
+  UINTN Size = GetDevicePathSize (Path);
+
+  for (UINTN Index = 0; Index < Count; Index++) {
+    if (!Protected (&Options[Index]) && (Options[Index].Attributes & LOAD_OPTION_ACTIVE) != 0 &&
+        GetDevicePathSize (Options[Index].FilePath) == Size &&
+        CompareMem (Options[Index].FilePath, Path, Size) == 0) {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+STATIC
+VOID
 BootNow (
   IN OUT SETUP *Setup,
   IN OUT EFI_BOOT_MANAGER_LOAD_OPTION *Option
   )
 {
-  if (!Confirm (&Setup->Console, L"Boot Override", L"Start the selected EFI entry now? BootOrder is not edited.")) {
+  CHAR16 *Prompt;
+  UINTN Size = StrSize (Option->Description) + sizeof (L"Start this EFI program?\n\nBootOrder is kept.");
+  BOOLEAN Yes;
+
+  Prompt = AllocatePool (Size);
+  if (Prompt == NULL) {
+    return;
+  }
+
+  UnicodeSPrint (Prompt, Size, L"Start this EFI program?\n%s\nBootOrder is kept.", Option->Description);
+  Yes = Confirm (&Setup->Console, L"Boot Override", Prompt);
+  FreePool (Prompt);
+  if (!Yes) {
     return;
   }
 
@@ -233,7 +323,7 @@ BootPath (
 
   Status = EfiBootManagerInitializeLoadOption (&Option, LoadOptionNumberUnassigned,
                                               LoadOptionTypeBoot, LOAD_OPTION_ACTIVE,
-                                              Name, Path, NULL, 0);
+                                              Create ? Name : (CHAR16 *)Label, Path, NULL, 0);
   if (EFI_ERROR (Status)) {
     StatusMessage (&Setup->Console, L"Cannot create EFI option", Status);
     return;
@@ -263,7 +353,6 @@ ManageOption (
   CONST CHAR16 *Actions[] = { L"Show device path", L"Rename entry now", L"Toggle active now",
                               L"Delete entry now", L"Add to pending BootOrder" };
   UINTN Action;
-  CHAR16 *Path;
   CHAR16 Name[96];
   CHAR16 *NewName;
   UINT16 Number;
@@ -278,11 +367,7 @@ ManageOption (
   }
 
   if (Action == 0) {
-    Path = ConvertDevicePathToText (Option->FilePath, FALSE, FALSE);
-    Message (&Setup->Console, L"EFI device path", Path != NULL ? Path : L"Not available");
-    if (Path != NULL) {
-      FreePool (Path);
-    }
+    ShowBootDetails (&Setup->Console, Option, Option->FilePath, Option->Description);
 
     return;
   }
@@ -379,6 +464,10 @@ BootItems (
   UINTN *Mapping;
   UINTN MediaCount = 0;
   BOOT_MEDIA *Media = NULL;
+  EFI_DEVICE_PATH_PROTOCOL *ShellPath = NULL;
+  BOOLEAN ShellListed;
+  CONST UINTN ShellItem = MAX_UINTN - 1;
+  CHAR16 Device[72];
   UINTN Follow = MAX_UINTN;
   CHAR16 Line[140];
   EFI_INPUT_KEY Key;
@@ -387,14 +476,22 @@ BootItems (
   BOOLEAN Done;
   SETUP_CONSOLE *Console = &Setup->Console;
 
-  if (Mode == PickDirect) {
-    DiscoverBootMedia (&Media, &MediaCount);
-  }
-
   Selected = 0;
   Done = FALSE;
   do {
     Refresh = FALSE;
+    ShellListed = FALSE;
+    if (Mode == PickDirect) {
+      FreeBootMedia (Media, MediaCount);
+      DiscoverBootMedia (&Media, &MediaCount);
+      if (ShellPath != NULL) {
+        FreePool (ShellPath);
+        ShellPath = NULL;
+      }
+
+      GetShellPath (&ShellPath);
+    }
+
     Status = CollectOptions (Setup, &Options, &Count);
     if (EFI_ERROR (Status)) {
       StatusMessage (Console, L"Cannot enumerate UEFI variables", Status);
@@ -402,7 +499,7 @@ BootItems (
       break;
     }
 
-    Mapping = AllocatePool ((Count + MediaCount + 1) * sizeof (*Mapping));
+    Mapping = AllocatePool ((Count + MediaCount + 2) * sizeof (*Mapping));
     if (Mapping == NULL) {
       EfiBootManagerFreeLoadOptions (Options, Count);
       break;
@@ -410,13 +507,24 @@ BootItems (
 
     Used = 0;
     for (Index = 0; Index < Count; Index++) {
-      if (!Protected (&Options[Index]) || Mode == PickManage) {
+      Option = &Options[Index];
+      if (Mode == PickManage || (!Protected (Option) &&
+          (Mode != PickDirect || (Option->Attributes & LOAD_OPTION_ACTIVE) != 0))) {
         Mapping[Used++] = Index;
+        if (Mode == PickDirect && IsShellPath (Option->FilePath)) {
+          ShellListed = TRUE;
+        }
       }
     }
 
     for (Index = 0; Index < MediaCount; Index++) {
-      Mapping[Used++] = Count + Index;
+      if (!HasMediaOption (Options, Count, Media[Index].Path)) {
+        Mapping[Used++] = Count + Index;
+      }
+    }
+
+    if (ShellPath != NULL && !ShellListed) {
+      Mapping[Used++] = ShellItem;
     }
 
     if (Follow != MAX_UINTN) {
@@ -433,12 +541,13 @@ BootItems (
     Mapping[Used++] = MAX_UINTN;
 
     Selected = MIN (Selected, Used - 1);
-    Visible = Console->Rows - 6;
+    Visible = Console->Rows - 7;
     First = Selected >= Visible ? Selected - Visible + 1 : 0;
     DrawFrame (Console, Mode == PickManage ? L"Boot Manager / BootOrder" :
                (Mode == PickNext ? L"Select BootNext" : L"F12 One-time Boot Menu"),
                Mode == PickManage ? L"Up/Down Select    F5/F6 Move    Enter Actions    Esc Back" :
-                                    L"Up/Down Select    Enter Choose    Esc Back");
+                 (Mode == PickNext ? L"Up/Down Select    Enter Choose    Esc Back" :
+                                     L"Up/Down Select  Enter Boot  F1 Details  F5 Rescan  Esc Back"));
     while (!Done && !Refresh) {
       for (Row = 0; Row < Visible; Row++) {
         Index = First + Row;
@@ -447,15 +556,28 @@ BootItems (
           UnicodeSPrint (Line, sizeof (Line), L"%s",
                          Mode == PickManage ? L"+ Add EFI entry from file" :
                          (Mode == PickNext ? L"Clear BootNext" : L"> Browse boot devices / EFI files"));
+        } else if (Index < Used && Mapping[Index] == ShellItem) {
+          StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
         } else if (Index < Used && Mapping[Index] >= Count) {
           UnicodeSPrint (Line, sizeof (Line), L"> %s", Media[Mapping[Index] - Count].Label);
         } else if (Index < Used) {
           Option = &Options[Mapping[Index]];
-          UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s",
+          if (Mode == PickDirect) {
+            DescribeDevice (Option->FilePath, NULL, Device, sizeof (Device));
+            if (IsShellPath (Option->FilePath)) {
+              StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
+            } else if (Automatic (Option)) {
+              UnicodeSPrint (Line, sizeof (Line), L"%s  [Automatic]", Device);
+            } else {
+              UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Device);
+            }
+          } else {
+            UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s",
                          Option->OptionNumber,
                          Protected (Option) ? L"Firmware" :
                          (Automatic (Option) ? L"Auto" : ((Option->Attributes & LOAD_OPTION_ACTIVE) ? L"On" : L"Off")),
-                         Option->Description);
+                           Option->Description);
+          }
         }
 
         DrawLine (Console, Row + 3, 2, Console->Columns - 4,
@@ -466,10 +588,21 @@ BootItems (
       Key = ReadKey (Console);
       if (Key.ScanCode == SCAN_ESC) {
         Done = TRUE;
-      } else if (Key.ScanCode == SCAN_DOWN && Selected + 1 < Used) {
-        Selected++;
-      } else if (Key.ScanCode == SCAN_UP && Selected > 0) {
-        Selected--;
+      } else if (Mode == PickDirect && Key.ScanCode == SCAN_F5) {
+        Selected = 0;
+        Refresh = TRUE;
+      } else if (Mode == PickDirect && Key.ScanCode == SCAN_F1 && Mapping[Selected] != MAX_UINTN) {
+        Index = Mapping[Selected];
+        if (Index == ShellItem) {
+          ShowBootDetails (Console, NULL, ShellPath, L"UEFI Shell");
+        } else if (Index >= Count) {
+          ShowBootDetails (Console, NULL, Media[Index - Count].Path, Media[Index - Count].Label);
+        } else {
+          Option = &Options[Index];
+          ShowBootDetails (Console, Option, Option->FilePath, Option->Description);
+        }
+
+        Refresh = TRUE;
       } else if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
         Option = Mapping[Selected] >= Count ? NULL : &Options[Mapping[Selected]];
         if (Mode == PickNext) {
@@ -485,6 +618,9 @@ BootItems (
           Refresh = TRUE;
         } else if (Option != NULL) {
           BootNow (Setup, Option);
+          Refresh = TRUE;
+        } else if (Mapping[Selected] == ShellItem) {
+          BootPath (Setup, ShellPath, L"UEFI Shell", FALSE);
           Refresh = TRUE;
         } else if (Mapping[Selected] != MAX_UINTN) {
           BootPath (Setup, Media[Mapping[Selected] - Count].Path, L"Removable media fallback", FALSE);
@@ -507,11 +643,7 @@ BootItems (
         Refresh = TRUE;
       }
 
-      if (Selected < First) {
-        First = Selected;
-      } else if (Selected >= First + Visible) {
-        First = Selected - Visible + 1;
-      }
+      MoveSelection (&Selected, &First, Used, Visible, Key.ScanCode);
     }
 
     FreePool (Mapping);
@@ -519,4 +651,7 @@ BootItems (
   } while (!Done);
 
   FreeBootMedia (Media, MediaCount);
+  if (ShellPath != NULL) {
+    FreePool (ShellPath);
+  }
 }

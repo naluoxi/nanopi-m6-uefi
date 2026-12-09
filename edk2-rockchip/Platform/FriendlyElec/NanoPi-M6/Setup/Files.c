@@ -5,8 +5,10 @@
 
 #include "Setup.h"
 #include <Guid/FileInfo.h>
+#include <Guid/FileSystemInfo.h>
 #include <Pi/PiFirmwareFile.h>
 #include <Library/DxeServicesLib.h>
+#include <Library/SortLib.h>
 #include <Protocol/BlockIo.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/SimpleFileSystem.h>
@@ -18,6 +20,31 @@ typedef struct {
   CHAR16 *Label;
   BOOLEAN Directory;
 } FILE_CHOICE;
+
+STATIC
+INTN
+EFIAPI
+CompareChoices (
+  IN CONST VOID *Left,
+  IN CONST VOID *Right
+  )
+{
+  CONST FILE_CHOICE *First = Left;
+  CONST FILE_CHOICE *Second = Right;
+  CONST CHAR16 *A = First->Name;
+  CONST CHAR16 *B = Second->Name;
+
+  if (First->Directory != Second->Directory) {
+    return First->Directory ? -1 : 1;
+  }
+
+  while (*A != 0 && CharToUpper (*A) == CharToUpper (*B)) {
+    A++;
+    B++;
+  }
+
+  return (INTN)CharToUpper (*A) - (INTN)CharToUpper (*B);
+}
 
 STATIC
 VOID
@@ -129,7 +156,103 @@ ReadChoices (
   }
 
   FreePool (Entry);
+  if (!EFI_ERROR (Status) && *Count > 1) {
+    PerformQuickSort (*Choices, *Count, sizeof (**Choices), CompareChoices);
+  }
+
   return Status;
+}
+
+VOID
+DescribeDevice (
+  IN EFI_DEVICE_PATH_PROTOCOL *Path OPTIONAL,
+  IN EFI_FILE_PROTOCOL *Root OPTIONAL,
+  OUT CHAR16 *Label,
+  IN UINTN LabelSize
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+  EFI_DEVICE_PATH_PROTOCOL *Remaining;
+  EFI_HANDLE Handle;
+  EFI_BLOCK_IO_PROTOCOL *Block;
+  EFI_FILE_SYSTEM_INFO *Info = NULL;
+  CONST CHAR16 *Type = L"EFI device";
+  CONST CHAR16 *Name = NULL;
+  UINTN InfoSize = 0;
+  UINT64 Bytes = 0;
+
+  if (Path != NULL) {
+    for (Node = Path; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+      if (DevicePathType (Node) == MESSAGING_DEVICE_PATH) {
+        switch (DevicePathSubType (Node)) {
+          case MSG_USB_DP:
+          case MSG_USB_CLASS_DP:
+          case MSG_USB_WWID_DP:
+            Type = L"USB";
+            break;
+          case MSG_NVME_NAMESPACE_DP:
+            Type = L"NVMe";
+            break;
+          case MSG_SD_DP:
+            Type = L"SD / TF";
+            break;
+          case MSG_EMMC_DP:
+            Type = L"eMMC";
+            break;
+          case MSG_SATA_DP:
+            Type = L"SATA";
+            break;
+          case MSG_SCSI_DP:
+            Type = L"SCSI";
+            break;
+          case MSG_MAC_ADDR_DP:
+          case MSG_URI_DP:
+            Type = L"Network";
+            break;
+        }
+      } else if (DevicePathType (Node) == MEDIA_DEVICE_PATH &&
+                 DevicePathSubType (Node) == MEDIA_PIWG_FW_FILE_DP) {
+        Type = L"Firmware";
+      }
+    }
+
+    Remaining = Path;
+    if (!EFI_ERROR (gBS->LocateDevicePath (&gEfiBlockIoProtocolGuid, &Remaining, &Handle)) &&
+        !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiBlockIoProtocolGuid, (VOID **)&Block)) &&
+        Block->Media != NULL && Block->Media->MediaPresent) {
+      if (StrCmp (Type, L"EFI device") == 0) {
+        Type = Block->Media->RemovableMedia ? L"Removable disk" : L"Disk";
+      }
+
+      Bytes = MultU64x32 (Block->Media->LastBlock + 1, Block->Media->BlockSize);
+    }
+  }
+
+  if (Root != NULL && Root->GetInfo (Root, &gEfiFileSystemInfoGuid, &InfoSize, NULL) == EFI_BUFFER_TOO_SMALL &&
+      InfoSize >= sizeof (EFI_FILE_SYSTEM_INFO)) {
+    Info = AllocatePool (InfoSize);
+    if (Info != NULL && !EFI_ERROR (Root->GetInfo (Root, &gEfiFileSystemInfoGuid, &InfoSize, Info))) {
+      if (Info->VolumeLabel[0] != 0) {
+        Name = Info->VolumeLabel;
+      }
+
+      Bytes = Info->VolumeSize;
+    }
+  }
+
+  if (Bytes >= SIZE_1GB) {
+    UnicodeSPrint (Label, LabelSize, L"%s%s%s, %Lu GiB", Type, Name != NULL ? L" / " : L"",
+                   Name != NULL ? Name : L"", RShiftU64 (Bytes, 30));
+  } else if (Bytes != 0) {
+    UnicodeSPrint (Label, LabelSize, L"%s%s%s, %Lu MiB", Type, Name != NULL ? L" / " : L"",
+                   Name != NULL ? Name : L"", RShiftU64 (Bytes, 20));
+  } else {
+    UnicodeSPrint (Label, LabelSize, L"%s%s%s", Type, Name != NULL ? L" / " : L"", Name != NULL ? Name : L"");
+  }
+
+  if (Info != NULL) {
+    FreePool (Info);
+  }
 }
 
 STATIC
@@ -146,6 +269,8 @@ PickFile (
   EFI_DEVICE_PATH_PROTOCOL *DevicePath;
   CHAR16 Path[512];
   CHAR16 Next[512];
+  CHAR16 Context[640];
+  CHAR16 Device[96];
   FILE_CHOICE *Choices;
   UINTN Count;
   UINTN Index;
@@ -155,12 +280,15 @@ PickFile (
   EFI_STATUS Status;
   BOOLEAN Done;
   BOOLEAN HasFallback;
+  BOOLEAN AtRoot;
+  BOOLEAN DefaultEntry;
 
   HasFallback = !EFI_ERROR (Root->Open (Root, &Fallback, REMOVABLE_ENTRY, EFI_FILE_MODE_READ, 0));
   if (HasFallback) {
     Fallback->Close (Fallback);
   }
 
+  DescribeDevice (DevicePathFromHandle (Handle), Root, Device, sizeof (Device));
   StrCpyS (Path, ARRAY_SIZE (Path), L"\\");
   for (;;) {
     Status = Root->Open (Root, &Folder, Path, EFI_FILE_MODE_READ, 0);
@@ -177,25 +305,27 @@ PickFile (
       return;
     }
 
-    Prefix = (!Create && HasFallback && StrLen (Path) == 1) ? 2 : 1;
-    Items = AllocatePool ((Count + Prefix) * sizeof (*Items));
+    AtRoot = Path[1] == 0;
+    DefaultEntry = !Create && HasFallback && AtRoot;
+    Prefix = (!AtRoot || DefaultEntry) ? 1 : 0;
+    Items = AllocatePool (MAX (1, Count + Prefix) * sizeof (*Items));
     if (Items == NULL) {
       FreeChoices (Choices, Count);
       return;
     }
 
-    Items[0] = L"[..] Parent directory";
-    if (Prefix == 2) {
-      Items[1] = L"> Boot default EFI program on this device";
+    if (Prefix != 0) {
+      Items[0] = DefaultEntry ? L"> Boot default EFI program on this device" : L"[..] Parent directory";
     }
 
     for (Index = 0; Index < Count; Index++) {
       Items[Index + Prefix] = Choices[Index].Label;
     }
 
-    Pick = PickList (&Setup->Console, Path, Items, Count + Prefix);
-    Done = Pick == MAX_UINTN || (Pick == 0 && StrLen (Path) == 1);
-    if (!Done && Pick == 0) {
+    UnicodeSPrint (Context, sizeof (Context), L"%s  %s", Device, Path);
+    Pick = PickListAt (&Setup->Console, L"EFI File Browser", Context, Items, Count + Prefix);
+    Done = Pick == MAX_UINTN && AtRoot;
+    if (!AtRoot && (Pick == 0 || Pick == MAX_UINTN)) {
       Index = StrLen (Path) - 1;
       while (Index > 0 && Path[Index] != L'\\') {
         Index--;
@@ -203,7 +333,7 @@ PickFile (
 
       Path[MAX (Index, 1)] = 0;
     } else if (!Done) {
-      if (Prefix == 2 && Pick == 1) {
+      if (DefaultEntry && Pick == 0) {
         StrCpyS (Next, ARRAY_SIZE (Next), REMOVABLE_ENTRY);
       } else {
         Index = Pick - Prefix;
@@ -227,7 +357,7 @@ PickFile (
           FreePool (DevicePath);
         }
 
-        Done = TRUE;
+        Done = Create;
       }
     }
 
@@ -252,6 +382,8 @@ BrowseEfi (
   UINTN Index;
   UINTN Pick;
   CHAR16 **Items;
+  CHAR16 Label[120];
+  CHAR16 Device[96];
   EFI_STATUS Status;
 
   if (Create && SettingsChanged (Setup)) {
@@ -273,16 +405,20 @@ BrowseEfi (
   }
 
   for (Index = 0; Index < Count; Index++) {
-    Items[Index] = ConvertDevicePathToText (DevicePathFromHandle (Handles[Index]), TRUE, TRUE);
-  }
+    Root = NULL;
+    if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs))) {
+      Fs->OpenVolume (Fs, &Root);
+    }
 
-  // Give unavailable paths a display label without copying a literal into owned memory.
-  for (Index = 0; Index < Count; Index++) {
+    DescribeDevice (DevicePathFromHandle (Handles[Index]), Root, Device, sizeof (Device));
+    if (Root != NULL) {
+      Root->Close (Root);
+    }
+
+    UnicodeSPrint (Label, sizeof (Label), L"%u. %s", Index + 1, Device);
+    Items[Index] = AllocateCopyPool (StrSize (Label), Label);
     if (Items[Index] == NULL) {
-      Items[Index] = AllocateCopyPool (sizeof (L"UEFI file system"), L"UEFI file system");
-      if (Items[Index] == NULL) {
-        break;
-      }
+      break;
     }
   }
 
@@ -313,6 +449,14 @@ BrowseEfi (
   FreePool (Handles);
 }
 
+EFI_STATUS
+GetShellPath (
+  OUT EFI_DEVICE_PATH_PROTOCOL **Path
+  )
+{
+  return GetFileDevicePathFromAnyFv (&gUefiShellFileGuid, EFI_SECTION_PE32, 0, Path);
+}
+
 VOID
 StartShell (
   IN OUT SETUP *Setup
@@ -321,7 +465,7 @@ StartShell (
   EFI_DEVICE_PATH_PROTOCOL *Path;
   EFI_STATUS Status;
 
-  Status = GetFileDevicePathFromAnyFv (&gUefiShellFileGuid, EFI_SECTION_PE32, 0, &Path);
+  Status = GetShellPath (&Path);
   if (EFI_ERROR (Status)) {
     StatusMessage (&Setup->Console, L"UEFI Shell unavailable in the firmware", Status);
     return;
@@ -411,8 +555,8 @@ DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count)
   EFI_FILE_PROTOCOL *Root;
   EFI_FILE_PROTOCOL *File;
   EFI_DEVICE_PATH_PROTOCOL *Path;
-  CHAR16 *Text;
   CHAR16 Label[144];
+  CHAR16 Device[96];
 
   *Count = 0;
   *Media = NULL;
@@ -435,23 +579,35 @@ DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count)
     }
 
     Status = Root->Open (Root, &File, REMOVABLE_ENTRY, EFI_FILE_MODE_READ, 0);
+    if (!EFI_ERROR (Status) && (File->GetInfo != NULL)) {
+      UINT64 Storage[24];
+      EFI_FILE_INFO *Information = (EFI_FILE_INFO *)Storage;
+      UINTN Size = sizeof (Storage);
+
+      // A directory named BOOTAA64.EFI is not a boot candidate.
+      if (!EFI_ERROR (File->GetInfo (File, &gEfiFileInfoGuid, &Size, Information)) &&
+          (Information->Attribute & EFI_FILE_DIRECTORY) != 0) {
+        Status = EFI_NOT_FOUND;
+      }
+
+      File->Close (File);
+    }
+
+    if (!EFI_ERROR (Status)) {
+      DescribeDevice (DevicePathFromHandle (Handles[Index]), Root, Device, sizeof (Device));
+    }
+
     Root->Close (Root);
     if (EFI_ERROR (Status)) {
       continue;
     }
 
-    File->Close (File);
     Path = FileDevicePath (Handles[Index], REMOVABLE_ENTRY);
     if (Path == NULL) {
       continue;
     }
 
-    Text = ConvertDevicePathToText (DevicePathFromHandle (Handles[Index]), TRUE, TRUE);
-    UnicodeSPrint (Label, sizeof (Label), L"Media boot %s", Text != NULL ? Text : L"(device path unavailable)");
-    if (Text != NULL) {
-      FreePool (Text);
-    }
-
+    UnicodeSPrint (Label, sizeof (Label), L"%s (media %u)", Device, *Count + 1);
     (*Media)[*Count].Label = AllocateCopyPool (StrSize (Label), Label);
     if ((*Media)[*Count].Label == NULL) {
       FreePool (Path);

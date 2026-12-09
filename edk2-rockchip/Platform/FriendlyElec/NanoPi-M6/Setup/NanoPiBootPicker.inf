@@ -35,6 +35,7 @@
   MemoryAllocationLib
   PcdLib
   PrintLib
+  SortLib
   UefiApplicationEntryPoint
   UefiBootManagerLib
   UefiBootServicesTableLib
@@ -44,6 +45,7 @@
 [Guids]
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid
+  gEfiFileSystemInfoGuid
   gFdtTableGuid
   gUefiShellFileGuid
 
