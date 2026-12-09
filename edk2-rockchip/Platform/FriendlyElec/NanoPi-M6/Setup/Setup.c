@@ -201,6 +201,18 @@ Adjust (
 
 STATIC
 VOID
+LeaveSetup (IN OUT SETUP *Setup)
+{
+  if (!Setup->MustResetForBootNext) {
+    Setup->Exit = TRUE;
+  } else if (Confirm (&Setup->Console, L"Restart for BootNext",
+                         L"BootNext changed while an earlier request may be queued. Restart to apply the saved value?")) {
+    gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+  }
+}
+
+STATIC
+VOID
 RunAction (
   IN OUT SETUP *Setup,
   IN ACTION Action
@@ -208,6 +220,7 @@ RunAction (
 {
   EFI_STATUS Status;
   SETUP_CONSOLE *Console = &Setup->Console;
+  BOOLEAN ReplacesNext;
 
   switch (Action) {
     case Storage:
@@ -238,11 +251,16 @@ RunAction (
         break;
       }
 
+      ReplacesNext = Setup->Settings[SettingNext].Size != 0 && SettingChanged (&Setup->Settings[SettingNext]);
       Status = SettingsSave (Setup);
+      if (!EFI_ERROR (Status)) {
+        Setup->MustResetForBootNext |= ReplacesNext;
+      }
+
       if (EFI_ERROR (Status)) {
         StatusMessage (Console, L"Could not save - reload settings if NVRAM changed", Status);
       } else if (Action == SaveExit) {
-        Setup->Exit = TRUE;
+        LeaveSetup (Setup);
       } else {
         Message (Console, L"Save Changes", L"Settings saved.");
       }
@@ -258,7 +276,7 @@ RunAction (
       if (EFI_ERROR (Status)) {
         StatusMessage (Console, L"Could not reload settings", Status);
       } else if (Action == DiscardExit) {
-        Setup->Exit = TRUE;
+        LeaveSetup (Setup);
       }
 
       break;

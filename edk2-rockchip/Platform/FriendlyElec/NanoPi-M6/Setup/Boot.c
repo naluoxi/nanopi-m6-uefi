@@ -254,7 +254,7 @@ BootPath (
 }
 
 STATIC
-BOOLEAN
+VOID
 ManageOption (
   IN OUT SETUP *Setup,
   IN OUT EFI_BOOT_MANAGER_LOAD_OPTION *Option
@@ -274,7 +274,7 @@ ManageOption (
   Action = PickList (&Setup->Console, L"Boot entry actions", Actions,
                      (!Protected (Option) && !Automatic (Option)) ? ARRAY_SIZE (Actions) : 1);
   if (Action == MAX_UINTN) {
-    return FALSE;
+    return;
   }
 
   if (Action == 0) {
@@ -284,49 +284,49 @@ ManageOption (
       FreePool (Path);
     }
 
-    return FALSE;
+    return;
   }
 
   if (Action == 4) {
     Order = &Setup->Settings[SettingOrder];
     if (Order->PendingSize % sizeof (UINT16) != 0) {
       StatusMessage (&Setup->Console, L"Invalid BootOrder", EFI_COMPROMISED_DATA);
-      return FALSE;
+      return;
     }
 
     for (UINTN Index = 0; Index < Order->PendingSize / sizeof (UINT16); Index++) {
       if (((UINT16 *)Order->Pending)[Index] == Option->OptionNumber) {
         Message (&Setup->Console, L"BootOrder", L"This option is already in BootOrder.");
-        return FALSE;
+        return;
       }
     }
 
     Updated = ReallocatePool (Order->PendingSize, Order->PendingSize + sizeof (UINT16), Order->Pending);
     if (Updated == NULL) {
       StatusMessage (&Setup->Console, L"BootOrder", EFI_OUT_OF_RESOURCES);
-      return FALSE;
+      return;
     }
 
     Updated[Order->PendingSize / sizeof (UINT16)] = (UINT16)Option->OptionNumber;
     Order->PendingSize += sizeof (UINT16);
     Order->Pending = Updated;
-    return TRUE;
+    return;
   }
 
   if (SettingsChanged (Setup)) {
     Message (&Setup->Console, L"Pending Changes", L"Save or discard pending changes before a direct Boot#### edit.");
-    return FALSE;
+    return;
   }
 
   if (Action == 1) {
     UnicodeSPrint (Name, sizeof (Name), L"%s", Option->Description);
     if (!EditText (&Setup->Console, L"Boot entry description", Name, ARRAY_SIZE (Name))) {
-      return FALSE;
+      return;
     }
   }
 
   if (!Confirm (&Setup->Console, L"Apply boot entry action", L"Write this change to UEFI variables immediately?")) {
-    return FALSE;
+    return;
   }
 
   Number = (UINT16)Option->OptionNumber;
@@ -340,7 +340,7 @@ ManageOption (
       NewName = AllocateCopyPool (StrSize (Name), Name);
       if (NewName == NULL) {
         StatusMessage (&Setup->Console, L"Boot entry action", EFI_OUT_OF_RESOURCES);
-        return FALSE;
+        return;
       }
 
       FreePool (Option->Description);
@@ -357,7 +357,7 @@ ManageOption (
   }
 
   StatusMessage (&Setup->Console, L"Boot entry action", Status);
-  return TRUE;
+  return;
 }
 
 VOID
@@ -377,12 +377,19 @@ BootItems (
   UINTN Visible;
   UINT16 Number;
   UINTN *Mapping;
+  UINTN MediaCount = 0;
+  BOOT_MEDIA *Media = NULL;
+  UINTN Follow = MAX_UINTN;
   CHAR16 Line[140];
   EFI_INPUT_KEY Key;
   EFI_STATUS Status;
   BOOLEAN Refresh;
   BOOLEAN Done;
   SETUP_CONSOLE *Console = &Setup->Console;
+
+  if (Mode == PickDirect) {
+    DiscoverBootMedia (&Media, &MediaCount);
+  }
 
   Selected = 0;
   Done = FALSE;
@@ -392,13 +399,13 @@ BootItems (
     if (EFI_ERROR (Status)) {
       StatusMessage (Console, L"Cannot enumerate UEFI variables", Status);
       EfiBootManagerFreeLoadOptions (Options, Count);
-      return;
+      break;
     }
 
-    Mapping = AllocatePool ((Count + 1) * sizeof (*Mapping));
+    Mapping = AllocatePool ((Count + MediaCount + 1) * sizeof (*Mapping));
     if (Mapping == NULL) {
       EfiBootManagerFreeLoadOptions (Options, Count);
-      return;
+      break;
     }
 
     Used = 0;
@@ -408,7 +415,22 @@ BootItems (
       }
     }
 
-    Mapping[Used++] = MAX_UINTN; // Use the same file picker for discovered media.
+    for (Index = 0; Index < MediaCount; Index++) {
+      Mapping[Used++] = Count + Index;
+    }
+
+    if (Follow != MAX_UINTN) {
+      for (Index = 0; Index < Used; Index++) {
+        if (Mapping[Index] < Count && Options[Mapping[Index]].OptionNumber == Follow) {
+          Selected = Index;
+          break;
+        }
+      }
+
+      Follow = MAX_UINTN;
+    }
+
+    Mapping[Used++] = MAX_UINTN;
 
     Selected = MIN (Selected, Used - 1);
     Visible = Console->Rows - 6;
@@ -425,6 +447,8 @@ BootItems (
           UnicodeSPrint (Line, sizeof (Line), L"%s",
                          Mode == PickManage ? L"+ Add EFI entry from file" :
                          (Mode == PickNext ? L"Clear BootNext" : L"> Browse boot devices / EFI files"));
+        } else if (Index < Used && Mapping[Index] >= Count) {
+          UnicodeSPrint (Line, sizeof (Line), L"> %s", Media[Mapping[Index] - Count].Label);
         } else if (Index < Used) {
           Option = &Options[Mapping[Index]];
           UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s",
@@ -447,7 +471,7 @@ BootItems (
       } else if (Key.ScanCode == SCAN_UP && Selected > 0) {
         Selected--;
       } else if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-        Option = Mapping[Selected] == MAX_UINTN ? NULL : &Options[Mapping[Selected]];
+        Option = Mapping[Selected] >= Count ? NULL : &Options[Mapping[Selected]];
         if (Mode == PickNext) {
           Number = Option != NULL ? (UINT16)Option->OptionNumber : 0;
           Status = PendingSet (&Setup->Settings[SettingNext], Option != NULL ? sizeof (Number) : 0, &Number);
@@ -462,22 +486,22 @@ BootItems (
         } else if (Option != NULL) {
           BootNow (Setup, Option);
           Refresh = TRUE;
+        } else if (Mapping[Selected] != MAX_UINTN) {
+          BootPath (Setup, Media[Mapping[Selected] - Count].Path, L"Removable media fallback", FALSE);
+          Refresh = TRUE;
         } else {
           BrowseEfi (Setup, Mode == PickManage);
           Refresh = TRUE;
         }
       } else if (Mode == PickManage && Mapping[Selected] != MAX_UINTN &&
                  (Key.ScanCode == SCAN_F5 || Key.ScanCode == SCAN_F6)) {
-        Number = (UINT16)Options[Mapping[Selected]].OptionNumber;
-        Status = MoveOption (&Setup->Settings[SettingOrder], Number, Key.ScanCode == SCAN_F5);
+        Option = &Options[Mapping[Selected]];
+        Number = (UINT16)Option->OptionNumber;
+        Status = Protected (Option) ? EFI_ACCESS_DENIED : MoveOption (&Setup->Settings[SettingOrder], Number, Key.ScanCode == SCAN_F5);
         if (EFI_ERROR (Status)) {
           StatusMessage (Console, L"Cannot move this entry", Status);
         } else {
-          if (Key.ScanCode == SCAN_F5 && Selected > 0) {
-            Selected--;
-          } else if (Key.ScanCode == SCAN_F6 && Selected + 2 < Used) {
-            Selected++;
-          }
+          Follow = Number;
         }
 
         Refresh = TRUE;
@@ -493,4 +517,6 @@ BootItems (
     FreePool (Mapping);
     EfiBootManagerFreeLoadOptions (Options, Count);
   } while (!Done);
+
+  FreeBootMedia (Media, MediaCount);
 }

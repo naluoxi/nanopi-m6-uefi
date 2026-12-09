@@ -386,3 +386,80 @@ ShowStorage (
   FreePool (Rows);
   FreePool (Handles);
 }
+
+VOID
+FreeBootMedia (IN BOOT_MEDIA *Media OPTIONAL, IN UINTN Count)
+{
+  for (UINTN Index = 0; Index < Count; Index++) {
+    FreePool (Media[Index].Path);
+    FreePool (Media[Index].Label);
+  }
+
+  if (Media != NULL) {
+    FreePool (Media);
+  }
+}
+
+EFI_STATUS
+DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count)
+{
+  EFI_HANDLE *Handles;
+  UINTN HandleCount;
+  EFI_STATUS Status;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL *Root;
+  EFI_FILE_PROTOCOL *File;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  CHAR16 *Text;
+  CHAR16 Label[144];
+
+  *Count = 0;
+  *Media = NULL;
+  EfiBootManagerConnectAll ();
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &HandleCount, &Handles);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  *Media = AllocateZeroPool (HandleCount * sizeof (**Media));
+  if (*Media == NULL) {
+    FreePool (Handles);
+    return EFI_OUT_OF_RESOURCES;
+  }
+
+  for (UINTN Index = 0; Index < HandleCount; Index++) {
+    Status = gBS->HandleProtocol (Handles[Index], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+    if (EFI_ERROR (Status) || EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
+      continue;
+    }
+
+    Status = Root->Open (Root, &File, REMOVABLE_ENTRY, EFI_FILE_MODE_READ, 0);
+    Root->Close (Root);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    File->Close (File);
+    Path = FileDevicePath (Handles[Index], REMOVABLE_ENTRY);
+    if (Path == NULL) {
+      continue;
+    }
+
+    Text = ConvertDevicePathToText (DevicePathFromHandle (Handles[Index]), TRUE, TRUE);
+    UnicodeSPrint (Label, sizeof (Label), L"Media boot %s", Text != NULL ? Text : L"(device path unavailable)");
+    if (Text != NULL) {
+      FreePool (Text);
+    }
+
+    (*Media)[*Count].Label = AllocateCopyPool (StrSize (Label), Label);
+    if ((*Media)[*Count].Label == NULL) {
+      FreePool (Path);
+      continue;
+    }
+
+    (*Media)[(*Count)++].Path = Path;
+  }
+
+  FreePool (Handles);
+  return EFI_SUCCESS;
+}

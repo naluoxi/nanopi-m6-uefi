@@ -53,6 +53,7 @@ typedef struct {
   SETUP_CONSOLE Console;
   SETTING       Settings[SettingCount];
   BOOLEAN       Exit;
+  BOOLEAN       MustResetForBootNext;
 } SETUP;
 
 typedef enum {
@@ -83,6 +84,13 @@ EFI_STATUS SettingsDefaults (IN OUT SETUP *Setup);
 
 VOID BootItems (IN OUT SETUP *Setup, IN PICK_MODE Mode);
 VOID ShowStorage (IN OUT SETUP *Setup);
+typedef struct {
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  CHAR16                   *Label;
+} BOOT_MEDIA;
+
+EFI_STATUS DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count);
+VOID FreeBootMedia (IN BOOT_MEDIA *Media OPTIONAL, IN UINTN Count);
 VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);
 VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST CHAR16 *Label, IN BOOLEAN Create);
 VOID StartShell (IN OUT SETUP *Setup);

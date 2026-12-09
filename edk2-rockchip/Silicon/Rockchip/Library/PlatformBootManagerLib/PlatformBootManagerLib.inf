@@ -87,6 +87,7 @@
   gRockchipMaskromResetFileGuid
 
 [Protocols]
+  gEfiSimpleTextInputExProtocolGuid
   gEdkiiNonDiscoverableDeviceProtocolGuid
   gEfiBootManagerPolicyProtocolGuid
   gEfiDevicePathProtocolGuid
