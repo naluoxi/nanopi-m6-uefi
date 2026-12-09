@@ -56,13 +56,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("volume", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--shell-volume", action="store_true", help="verify a Shell-only test FV")
+    parser.add_argument("--acceptance-volume", action="store_true", help="verify the test FV contains only the three product apps")
     args = parser.parse_args()
-    targets = {guid: name for guid, name in APPS.items() if not args.shell_volume or name == "Shell"}
+    targets = APPS
     args.output.mkdir(parents=True, exist_ok=True)
     seen = set()
     for guid, file in firmware_files(args.volume.read_bytes()):
-        if guid == FIXTURE or (args.shell_volume and file[18] != 0xf0 and guid not in targets):
+        if guid == FIXTURE or (args.acceptance_volume and file[18] != 0xf0 and guid not in targets):
             raise ValueError(f"unexpected FFS {guid}")
         if guid not in targets:
             continue

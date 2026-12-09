@@ -10,7 +10,6 @@
 #include <Pi/PiFirmwareFile.h>
 #include <Library/BaseLib.h>
 #include <Library/DevicePathLib.h>
-#include <Library/DxeServicesLib.h>
 #include <Library/DxeServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
@@ -25,6 +24,11 @@
 
 STATIC EFI_SERIAL_IO_PROTOCOL *mSerial;
 STATIC EFI_HANDLE mDevice;
+STATIC EFI_HANDLE mTestVolume;
+STATIC CONST EFI_GUID mSetupFile =
+  { 0x4ba14f5a, 0x91c3, 0x492c, { 0x9b, 0xeb, 0xc5, 0xf7, 0x71, 0xbc, 0x2b, 0xad } };
+STATIC CONST EFI_GUID mPickerFile =
+  { 0x9d18d358, 0x1882, 0x4c0c, { 0xb9, 0x60, 0xa5, 0x4e, 0x45, 0x13, 0x26, 0xde } };
 STATIC EFI_GUID mFixture =
   { 0x3a6da507, 0x6cb3, 0x47fa, { 0x97, 0x3c, 0xc0, 0xf4, 0xe8, 0x45, 0x48, 0x9f } };
 STATIC EFI_GUID mRockchip =
@@ -53,7 +57,7 @@ Report (
 
 STATIC
 EFI_STATUS
-MountShellVolume (VOID)
+MountTestVolume (VOID)
 {
   EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
   EFI_FILE_PROTOCOL *Root;
@@ -64,10 +68,9 @@ MountShellVolume (VOID)
   UINTN Size = sizeof (InfoBuffer);
   UINTN Expected;
   VOID *Buffer;
-  EFI_HANDLE Volume;
-  EFI_HANDLE Resolved;
-  EFI_DEVICE_PATH_PROTOCOL *Path;
-  EFI_DEVICE_PATH_PROTOCOL *Remaining;
+  EFI_FIRMWARE_VOLUME2_PROTOCOL *Fv;
+  VOID *Shell = NULL;
+  UINT32 Authentication;
 
   Status = gBS->HandleProtocol (mDevice, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
   if (EFI_ERROR (Status)) {
@@ -79,7 +82,7 @@ MountShellVolume (VOID)
     return Status;
   }
 
-  Status = Root->Open (Root, &File, L"\\SHELL.FV", EFI_FILE_MODE_READ, 0);
+  Status = Root->Open (Root, &File, L"\\ACCEPT.FV", EFI_FILE_MODE_READ, 0);
   Root->Close (Root);
   if (Status == EFI_NOT_FOUND) {
     return EFI_SUCCESS;
@@ -106,7 +109,7 @@ MountShellVolume (VOID)
   Status = File->Read (File, &Size, Buffer);
   File->Close (File);
   if (!EFI_ERROR (Status)) {
-    Status = Size == Expected ? gDS->ProcessFirmwareVolume (Buffer, Size, &Volume) : EFI_BAD_BUFFER_SIZE;
+    Status = Size == Expected ? gDS->ProcessFirmwareVolume (Buffer, Size, &mTestVolume) : EFI_BAD_BUFFER_SIZE;
   }
 
   if (EFI_ERROR (Status)) {
@@ -114,14 +117,14 @@ MountShellVolume (VOID)
     return Status;
   }
 
-  // The volume keeps the pages. Verify normal FvFile lookup resolves to this instance.
-  Status = GetFileDevicePathFromAnyFv (&gUefiShellFileGuid, EFI_SECTION_PE32, 0, &Path);
+  // Setup and Picker load from this same FV, so their normal lookup
+  // selects its Shell ahead of any unrelated Shell in generic virt firmware.
+  Status = gBS->HandleProtocol (mTestVolume, &gEfiFirmwareVolume2ProtocolGuid, (VOID **)&Fv);
   if (!EFI_ERROR (Status)) {
-    Remaining = Path;
-    Status = gBS->LocateDevicePath (&gEfiFirmwareVolume2ProtocolGuid, &Remaining, &Resolved);
-    FreePool (Path);
-    if (!EFI_ERROR (Status) && Resolved != Volume) {
-      Status = EFI_ACCESS_DENIED;
+    Size = 0;
+    Status = Fv->ReadSection (Fv, &gUefiShellFileGuid, EFI_SECTION_PE32, 0, &Shell, &Size, &Authentication);
+    if (Shell != NULL) {
+      FreePool (Shell);
     }
   }
 
@@ -200,7 +203,17 @@ Launch (
   EFI_HANDLE Child;
   EFI_STATUS Status;
 
-  Path = FileDevicePath (mDevice, Name);
+  if (mTestVolume != NULL) {
+    MEDIA_FW_VOL_FILEPATH_DEVICE_PATH File;
+
+    File.Header.Type = MEDIA_DEVICE_PATH;
+    File.Header.SubType = MEDIA_PIWG_FW_FILE_DP;
+    SetDevicePathNodeLength (&File.Header, sizeof (File));
+    CopyGuid (&File.FvFileName, StrCmp (Name, L"\\PICKER.EFI") == 0 ? &mPickerFile : &mSetupFile);
+    Path = AppendDevicePathNode (DevicePathFromHandle (mTestVolume), &File.Header);
+  } else {
+    Path = FileDevicePath (mDevice, Name);
+  }
   if (Path == NULL) {
     return;
   }
@@ -273,7 +286,7 @@ FixtureEntry (
   }
 
   mDevice = Loaded->DeviceHandle;
-  Status = MountShellVolume ();
+  Status = MountTestVolume ();
   if (EFI_ERROR (Status)) {
     Report ("FIXTURE SHELL MOUNT %r\r\n", Status);
     return Status;

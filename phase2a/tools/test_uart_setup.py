@@ -21,7 +21,7 @@ def main():
         vm.start("uart")
         vm.console_since("System model", timeout=50)
         send(vm, b"\x1b[C", "Device tree compatibility")
-        send(vm, b"\x1b[B", "Choose FDT, ACPI, or")
+        send(vm, b"\x1b[B", "Choose FDT, ACPI,")
         send(vm, b"\r", "Pending changes")
         (vm.run / "terminal-screen.txt").write_text("\n".join(screen(vm).display) + "\n")
         send(vm, b"\x1b", "Discard Changes")

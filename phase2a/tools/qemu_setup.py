@@ -44,6 +44,21 @@ class Qemu:
             ("NanoPiBootPicker.efi", "PICKER.EFI"),
         ):
             shutil.copy2(self.apps / name, esp / target)
+        acceptance_volume = self.apps / "Acceptance.fv"
+        if acceptance_volume.exists():
+            shutil.copy2(acceptance_volume, esp / "ACCEPT.FV")
+
+        # Deliberately create the entries out of sort order.
+        directory = esp / "z-directory"
+        directory.mkdir()
+        (esp / "a-directory").mkdir()
+        nested = directory / "a directory with a deliberately long name for the browser layout"
+        nested.mkdir()
+        shutil.copy2(self.apps / "SetupFixture.efi",
+                     nested / "a long test program name that must stay intact even if the row is clipped.efi")
+        for index in range(24):
+            (nested / f"z-test-{index:02d}").mkdir()
+
         vars_fd = self.output / "variables.fd"
         if not vars_fd.exists():
             shutil.copyfile(self.firmware / "edk2-arm-vars.fd", vars_fd)
@@ -117,7 +132,8 @@ class Qemu:
         with (self.run / "actions.log").open("a") as log:
             for key in keys:
                 log.write(key + "\n")
-                self.qmp("send-key", keys=[{"type": "qcode", "data": key}], **{"hold-time": 70})
+                self.qmp("send-key", keys=[{"type": "qcode", "data": part} for part in key.split("+")],
+                         **{"hold-time": 70})
                 time.sleep(delay)
 
     def uart(self, data):

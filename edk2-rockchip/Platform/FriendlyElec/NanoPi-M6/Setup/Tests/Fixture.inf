@@ -22,7 +22,6 @@
 [LibraryClasses]
   BaseLib
   DevicePathLib
-  DxeServicesLib
   DxeServicesTableLib
   MemoryAllocationLib
   PrintLib
