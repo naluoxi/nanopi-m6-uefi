@@ -9,8 +9,8 @@ from qemu_setup import Qemu, config
 from test_qemu_setup import fresh, select, screen, state
 
 COMMANDS = (
-    ("ver", b"UEFI Shell"),
-    ("help", b"alias"),
+    ("ver", b"Shell v2."),
+    ("help", b"Help usage:help"),
     ("map -r", b"Mapping table"),
     ("fs0:", None),
     ("ls", b"TARGETB.EFI"),
@@ -61,6 +61,7 @@ def verify_shell(vm, serial, entry):
     vm.offset = (vm.run / "serial.log").stat().st_size
     command(vm, serial, "exit")
     vm.console_since("EFI program returned")
+    vm.console_since("Success")
 
 
 def start_tools(vm, serial):
