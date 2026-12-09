@@ -2,10 +2,11 @@ name: Release
 on:
   push:
     tags:
-      - '*'
+      - 'v*'
 
 jobs:
   build_for_release:
+    if: github.repository == 'edk2-porting/edk2-rk3588'
     uses: ./.github/workflows/build.yml
     with:
       build-configs: '"Debug", "Release"'

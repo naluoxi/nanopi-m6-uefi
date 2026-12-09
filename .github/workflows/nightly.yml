@@ -6,6 +6,7 @@ on:
 
 jobs:
   prepare:
+    if: github.repository == 'edk2-porting/edk2-rk3588'
     runs-on: ubuntu-latest
     permissions:
       actions: write
