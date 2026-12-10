@@ -4,6 +4,7 @@
 from pathlib import Path
 import re
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "phase2a/tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "phase3a/ipxe"))
@@ -21,6 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disk", type=Path, required=True)
     parser.add_argument("--invalid-disk", type=Path)
+    parser.add_argument("--desktop", action="store_true", help="also start XFCE from the eMMC Linux console")
     disk_args, rest = parser.parse_known_args()
     sys.argv[1:] = rest
     args = config()
@@ -56,6 +58,17 @@ def main():
             assert "26707a8a" in serial
             vm.uart(b"efibootmgr | grep '^BootOrder:'\r")
             vm.console_since(f"BootOrder: {original_order}", 15)
+            if disk_args.desktop and method == "tools":
+                vm.uart(b"test \"$(systemctl get-default)\" = multi-user.target && ! pgrep -x xfce4-session && "
+                        b"command -v startxfce4 xfce4-terminal gparted && "
+                        b"printf '\\n%s\\n' RECOVERY_DESKTOP_SHELL_OK\r")
+                vm.console_since("\r\nRECOVERY_DESKTOP_SHELL_OK\r\n", 15)
+                vm.key(*"startx", "ret", delay=0.14)
+                vm.uart(b"timeout 45 sh -c 'until pgrep -x xfce4-session && pgrep -x xfdesktop; do sleep 1; done' && "
+                        b"printf '\\n%s\\n' RECOVERY_EMMC_XFCE_OK\r")
+                vm.console_since("\r\nRECOVERY_EMMC_XFCE_OK\r\n", 55)
+                time.sleep(2)
+                vm.capture("recovery-emmc-xfce")
 
     with Qemu(args.out / "missing", args.apps, args.qemu, args.firmware) as vm:
         vm.start("fallback")
@@ -82,7 +95,9 @@ def main():
         "fixture F11 dispatch, real GPT/ESP and GRUB/Linux boot without NVMe, "
         "preserved BootOrder, and missing-media return.\n"
         + ("PASS: damaged EFI image restored the FDT scope and returned to the fixture.\n"
-           if disk_args.invalid_disk else ""))
+           if disk_args.invalid_disk else "")
+        + ("PASS: Desktop eMMC booted into a shell and started XFCE on demand.\n"
+           if disk_args.desktop else ""))
 
 
 if __name__ == "__main__":
