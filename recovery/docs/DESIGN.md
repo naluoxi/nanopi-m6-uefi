@@ -22,15 +22,4 @@ The optional HTTP network path uses Debian initramfs DHCP plus a literal IPv4 or
 
 ## Build
 
-Mac ARM64/HVF is the primary Recovery builder. CT 101 is the isolated Debian amd64 firmware compiler. The ARM builder uses a Debian ARM64 genericcloud QCOW2 backing image verified against its published checksum and a private NoCloud seed carrying a builder public key. The working QCOW2 is dynamically allocated. `start-hvf-builder.sh` starts a private instance and forwards SSH only on loopback. The actual native build used two CPUs and 3 GiB. The script defaults to four CPUs and 4 GiB. Retain the configured builder QCOW2 and the Debian package archives in the output cache for rebuilds. Run these commands inside the ARM64 guest from the project root.
-
-```sh
-sudo apt-get install mmdebstrap debian-archive-keyring squashfs-tools xorriso \
-  grub-efi-arm64-bin grub-common mtools gdisk e2fsprogs zstd openssh-client
-sudo RECOVERY_JOBS=2 bash recovery/build/make-root.sh /srv/recovery-core
-sudo bash recovery/build/make-media.sh /srv/recovery-core
-```
-
-Use a fresh output directory to package again. For an incremental bootstrap, retain the working `root/` and run `make-root.sh` with `RECOVERY_REUSE_ROOT=1`. That path refreshes APT indexes and can use the desktop package profile as an additional installation. Use a fresh cache if switching from Desktop back to Core. For an optional Desktop ISO set `RECOVERY_PROFILE=desktop` for the root build and pass `--iso-only` to media packaging. Shutdown the builder through its guest when work is complete.
-
-The project ships the build inputs, the final package versions, kernel configuration, APT source list and per-artifact digests. The ordinary mirrors roll forward. Package resolution is repeatable with the archived versions and an appropriate Debian Snapshot date when those versions are retained. The filesystem timestamps, filesystem/GPT IDs and package metadata can change across builds, so byte-identical rebuilds are not asserted.
+[Build instructions](BUILD.md) cover the one-command Apple Silicon workflow, the independent native Debian ARM64 entry point, cache boundaries and snapshot mode. Core and Desktop share the same ISO and eMMC media layout. The Desktop profile is the preferred eMMC deployment profile and defaults to the console.

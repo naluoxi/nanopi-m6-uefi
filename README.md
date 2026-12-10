@@ -26,6 +26,18 @@ python3 phase0/tools/inspect-image.py RK3588_NOR_FLASH.img
 
 See [QEMU/HVF instructions](phase2a/TESTING.md) for firmware applications. The `main` branch contains the M6 project. The `master` branch retains upstream history for reference and synchronization.
 
+## NanoPi System Recovery
+
+Phase 4A passed offline acceptance for the independent Debian ARM64 rescue system. Core and Desktop produce a standard Live ISO and separate eMMC partition images. Both start in a Linux console. Desktop additionally includes on-demand XFCE and GParted. NanoPi eMMC boot remains pending physical acceptance.
+
+On an Apple Silicon Mac with Homebrew QEMU, run:
+
+```sh
+bash recovery/build.sh --profile desktop --output .local/recovery-build --clean
+```
+
+See the [Recovery build guide](recovery/docs/BUILD.md) for native Debian ARM64, cache reuse, official rolling sources and Debian Snapshot.
+
 ## Credits and licenses
 
 This fork builds on the edk2-porting, TianoCore, Rockchip and upstream contributors' work. See the [upstream README](README.upstream.md) for the original documentation, credits and license notices. Upstream component licenses and SPDX identifiers continue to apply, including BSD-2-Clause-Patent for most EDK2 code and the individual licenses for imported Linux DTS and third-party components.

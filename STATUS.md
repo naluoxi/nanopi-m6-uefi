@@ -11,7 +11,8 @@
 | 3A.1 | Accepted offline | Firmware CPU settings, RTC editing and embedded FDT policies. See the [platform report](phase3a/PLATFORM-SETTINGS.md). |
 | 3A.2 | Accepted offline | BMP Logo Manager, optional firmware-disk resource partition, boot splash and recovery to built-in logo. See the [Logo Manager report](phase3a/LOGO-MANAGER.md). |
 | 3A.3 | Accepted offline | [Embedded ARM64 iPXE](phase3a/IPXE.md), three preboot boot methods, DHCP/PXE discovery and ordinary EFI boot options. |
-| 4A | Offline verified, awaiting acceptance | [System Recovery](recovery/docs/DESIGN.md) with Debian ARM64 Core/Desktop, dedicated eMMC candidate layout, Live ISO and iPXE. |
+| 4A | Accepted offline | [System Recovery](recovery/docs/DESIGN.md) with Debian ARM64 Core/Desktop, dedicated eMMC candidate layout, Live ISO and iPXE. |
+| 4A.1 | Offline verified, awaiting acceptance | [One-command Recovery builds](recovery/docs/BUILD.md), recorded packages and [cold Desktop ISO/eMMC verification](recovery/docs/ACCEPTANCE-4A1.md). |
 | 4B | Waiting for hardware and authorization | [Board deployment and acceptance](recovery/docs/DEPLOY.md) with spare media and the production NVMe isolated. |
 
 ## Current reuse and verification

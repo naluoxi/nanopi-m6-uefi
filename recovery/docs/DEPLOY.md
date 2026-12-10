@@ -2,6 +2,8 @@
 
 This procedure is for a separate hardware session after the eMMC, a working spare TF, reader, UART, HDMI and an independent scratch installation target are available, and the user has authorized board deployment.
 
+Use the Desktop profile's matching ESP and live partition images for the first deployment. It still boots to the console. Start XFCE from the local display with `startx /usr/bin/startxfce4` when needed. The [build guide](BUILD.md) identifies the expected outputs.
+
 | Candidate area | 512-byte logical sectors or offset | Content |
 | --- | --- | --- |
 | Primary GPT | LBA 0–33 | Existing partition table and protected entry intervals |

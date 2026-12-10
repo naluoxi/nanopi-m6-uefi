@@ -2,7 +2,7 @@
 
 The Phase 2A public baseline remains in `main` and `milestone/phase2a`. `master` retains the upstream reference. Phase 3A through iPXE/DHCP/PXE has passed offline acceptance. Phase 4A lives in the local `feature/system-recovery` branch, based on Phase 3A.3 commit `34133947`. Keep the [pinned gitlinks](phase0/submodules.lock) and read the [current status](STATUS.md) before building or deploying.
 
-Phase 4A artifacts are under `.local/artifacts/phase4a/recovery/`. The [Recovery design](recovery/docs/DESIGN.md) describes the build and startup paths. The [validation report](recovery/docs/VALIDATION.md) records the firmware commit, Recovery profiles, checksums and runnable harnesses. The simulated GPT disk exists solely for QEMU. The actual eMMC must be provisioned using its independently verified identity and geometry.
+Phase 4A artifacts are under `.local/artifacts/phase4a/recovery/`. The [Recovery design](recovery/docs/DESIGN.md) describes the build and startup paths. The [validation report](recovery/docs/VALIDATION.md) records the firmware commit, Recovery profiles, checksums and runnable harnesses. Phase 4A.1 adds the [Recovery build entry point](recovery/docs/BUILD.md) and [cold build evidence](recovery/docs/ACCEPTANCE-4A1.md) under `.local/artifacts/phase4a.1/recovery/`. The simulated GPT disk exists solely for QEMU. The actual eMMC must be provisioned using its independently verified identity and geometry.
 
 ## Physical acceptance queue
 
