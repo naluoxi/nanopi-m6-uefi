@@ -14,6 +14,7 @@
 
 #include <IndustryStandard/Pci22.h>
 #include <Library/BootLogoLib.h>
+#include <Library/M6LogoLib.h>
 #include <Library/CapsuleLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/HobLib.h>
@@ -48,6 +49,7 @@ STATIC CONST EFI_GUID mNanoPiPickerGuid =
   { 0x9d18d358, 0x1882, 0x4c0c, { 0xb9, 0x60, 0xa5, 0x4e, 0x45, 0x13, 0x26, 0xde } };
 STATIC BOOLEAN mBootInformation;
 STATIC BOOLEAN mBootInformationShown;
+STATIC BOOLEAN mM6LogoVisible;
 
 STATIC
 EFI_STATUS
@@ -1175,7 +1177,8 @@ PlatformBootManagerAfterConsole (
   //
   // Show the splash screen.
   //
-  Status = BootLogoEnableLogo ();
+  Status = FixedPcdGetBool (PcdNanoPiSetupUi) ? M6ShowBootLogo () : BootLogoEnableLogo ();
+  mM6LogoVisible = !EFI_ERROR (Status);
   if (EFI_ERROR (Status)) {
     if (FirmwareVerLength > 0) {
       Print (
@@ -1194,9 +1197,9 @@ PlatformBootManagerAfterConsole (
                     (VOID **)&GraphicsOutput
                     );
     if (!EFI_ERROR (Status)) {
-      PosX = (GraphicsOutput->Mode->Info->HorizontalResolution -
-              (StrLen (VERSION_STRING_PREFIX) + FirmwareVerLength) *
-              EFI_GLYPH_WIDTH) / 2;
+      UINTN BannerWidth = (StrLen (VERSION_STRING_PREFIX) + FirmwareVerLength) * EFI_GLYPH_WIDTH;
+      UINTN DisplayWidth = GraphicsOutput->Mode->Info->HorizontalResolution;
+      PosX = DisplayWidth > BannerWidth ? (DisplayWidth - BannerWidth) / 2 : 0;
       PosY = 0;
 
       PrintXY (
@@ -1246,12 +1249,18 @@ PlatformBootManagerWaitCallback (
   if (FixedPcdGetBool (PcdNanoPiSetupUi) && mBootInformation) {
     if (!mBootInformationShown) {
       mBootInformationShown = TRUE;
+      M6DismissBootLogo ();
+      mM6LogoVisible = FALSE;
       gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
       gST->ConOut->ClearScreen (gST->ConOut);
       Print (L"NanoPi M6  Firmware %s\n%s\nBoot continues in %u s.\n",
              PcdGetPtr (PcdFirmwareVersionString), NANOPI_BOOT_PROMPT, TimeoutRemain);
     }
 
+    return;
+  }
+
+  if (FixedPcdGetBool (PcdNanoPiSetupUi) && !mM6LogoVisible) {
     return;
   }
 

@@ -8,6 +8,7 @@
 
 #include <Uefi.h>
 #include <M6Settings.h>
+#include <Library/M6LogoLib.h>
 #include <Guid/GlobalVariable.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -42,6 +43,7 @@ typedef enum {
   SettingNext,
   SettingCpu,
   SettingDevices,
+  SettingLogo,
   SettingCount
 } SETTING_ID;
 
@@ -107,6 +109,10 @@ VOID DescribeDevice (IN EFI_DEVICE_PATH_PROTOCOL *Path OPTIONAL, IN EFI_FILE_PRO
 EFI_STATUS GetShellPath (OUT EFI_DEVICE_PATH_PROTOCOL **Path);
 EFI_STATUS DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count);
 VOID FreeBootMedia (IN BOOT_MEDIA *Media OPTIONAL, IN UINTN Count);
+typedef BOOLEAN (*SETUP_FILE_ACTION) (SETUP *, EFI_HANDLE, EFI_FILE_PROTOCOL *, CHAR16 *, VOID *);
+VOID BrowseFiles (IN OUT SETUP *Setup, IN CONST CHAR16 *Extension, IN CONST CHAR16 *Title,
+                  IN BOOLEAN OfferFallback, IN SETUP_FILE_ACTION Action, IN VOID *Context);
+VOID LogoManager (IN OUT SETUP *Setup);
 VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);
 VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST CHAR16 *Label, IN BOOLEAN Create);
 VOID StartShell (IN OUT SETUP *Setup);

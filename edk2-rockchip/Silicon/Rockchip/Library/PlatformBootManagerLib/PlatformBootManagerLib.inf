@@ -40,6 +40,7 @@
   BaseLib
   BaseMemoryLib
   BootLogoLib
+  M6LogoLib
   CapsuleLib
   DebugLib
   DevicePathLib

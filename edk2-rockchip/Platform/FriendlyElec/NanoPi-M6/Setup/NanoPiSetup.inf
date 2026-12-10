@@ -18,6 +18,7 @@
   Settings.c
   Boot.c
   Files.c
+  LogoManager.c
   Info.c
   Rtc.c
   PlatformSettings.c
@@ -31,6 +32,7 @@
   Silicon/Rockchip/Library/Pcf8563RealTimeClockLib/Pcf8563RealTimeClockLib.dec
 
 [LibraryClasses]
+  M6LogoLib
   BaseLib
   BaseMemoryLib
   DevicePathLib
@@ -55,6 +57,7 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gM6DefaultLogoProtocolGuid
   gM6CpuInfoProtocolGuid
   gPcf8563RealTimeClockLibI2cMasterProtocolGuid
   gEfiBlockIoProtocolGuid

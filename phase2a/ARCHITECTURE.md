@@ -56,3 +56,5 @@ See [build and simulation](TESTING.md) and [Phase 2A results](RESULTS.md).
 [Phase 2A.1](POLISH.md) verifies the exact packaged Shell in a controlled firmware volume on virt, F12 USB hotplug rescan and the refined UI. See the [current reuse matrix](../STATUS.md) for the hardware acceptance boundary.
 
 [Phase 3A.1](../phase3a/PLATFORM-SETTINGS.md) extends the existing page registry with Advanced submenus and RTC editing. It keeps the same text renderer and stages platform values in the existing save/discard/defaults flow.
+
+[Phase 3A.2](../phase3a/LOGO-MANAGER.md) adds Tools → Logo Manager, with a shared extension-filtered browser, staged mode changes and confirmed image operations on the boot disk resource partition. Only preview and splash require GOP.

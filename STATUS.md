@@ -8,8 +8,9 @@
 | 2A | Accepted offline | Six-tab text Setup, Boot#### management, one-time picker and board BDS integration. |
 | 2A.1 | Accepted offline | Layout, text modes, USB hotplug rescan, EFI file browser and interactive acceptance of the production UEFI Shell. |
 | 2B | Waiting for recovery equipment | Physical HDMI, UART, USB keyboard and board BDS hotkeys, boot device enumeration and variable durability. |
-| 3A.1 | Offline review | Firmware CPU settings, RTC editing and embedded FDT policies. See the [platform report](phase3a/PLATFORM-SETTINGS.md). |
-| 3A.2 / 3A.3 | Pending authorization | Logo Manager and iPXE. |
+| 3A.1 | Accepted offline | Firmware CPU settings, RTC editing and embedded FDT policies. See the [platform report](phase3a/PLATFORM-SETTINGS.md). |
+| 3A.2 | Offline acceptance pending | BMP Logo Manager, optional firmware-disk resource partition, boot splash and recovery to built-in logo. See the [Logo Manager report](phase3a/LOGO-MANAGER.md). |
+| 3A.3 | Pending authorization | iPXE. |
 
 ## Current reuse and verification
 
@@ -21,6 +22,7 @@
 | Shell | Existing ShellPkg and firmware volume lookup | The exact embedded binary ran from both UI entry points with USB HID and from Tools with serial input. Native RK3588S volume dispatch remains a board test. |
 | CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Actual clock, regulator and power-off RTC behavior await hardware validation. |
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. USB roles and Linux driver behavior await board checks. |
-| Logo, iPXE, network TTY, Secure Boot and Recovery | Existing GOP, network, console and security foundations | Independent planned features. Recovery and updating precede any production storage hiding or Runtime MMC work. |
+| Boot Logo | Existing FriendlyElec HII image, Platform Logo, GOP, BootLogoLib and BootLogo2 | Validated user BMP import, storage, splash, fallback and UART management on virt. Physical firmware media, HDMI and OS handoff await board testing. |
+| iPXE, network TTY, Secure Boot and Recovery | Existing network, console and security foundations | Independent planned features. Recovery and updating precede any production storage hiding or Runtime MMC work. |
 
 Further source paths and prior evidence are in the [baseline matrix](phase0/ARCHITECTURE.md), [Setup architecture](phase2a/ARCHITECTURE.md) and [project roadmap](phase0/PROJECT.md).

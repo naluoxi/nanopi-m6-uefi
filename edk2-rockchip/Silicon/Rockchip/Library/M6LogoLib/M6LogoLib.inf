@@ -1,0 +1,41 @@
+## @file
+#  NanoPi M6 boot logo image and resource store.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION = 0x0001001A
+  BASE_NAME = M6LogoLib
+  FILE_GUID = 6476432d-a6cd-4b38-aa13-fc356461cf7c
+  MODULE_TYPE = DXE_DRIVER
+  LIBRARY_CLASS = M6LogoLib|DXE_DRIVER UEFI_APPLICATION
+
+[Sources]
+  Resource.c
+  Image.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Silicon/Rockchip/RockchipPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  BmpSupportLib
+  BootLogoLib
+  DevicePathLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gM6ResourcePartitionGuid
+  gM6SettingsGuid
+
+[Protocols]
+  gEfiBlockIoProtocolGuid
+  gEfiDiskIoProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+  gEdkiiBootLogo2ProtocolGuid
+  gRockchipFirmwareBootDeviceProtocolGuid

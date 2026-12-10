@@ -9,7 +9,13 @@
 #include <Pi/PiDxeCis.h>
 #include <Pi/PiFirmwareFile.h>
 #include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/DevicePathLib.h>
+#include <Library/M6LogoLib.h>
+#include <Protocol/BlockIo.h>
+#include <Protocol/PartitionInfo.h>
+#include <Protocol/PlatformLogo.h>
+#include <Protocol/BootLogo2.h>
 #include <Library/DxeServicesTableLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
@@ -25,6 +31,7 @@
 STATIC EFI_SERIAL_IO_PROTOCOL *mSerial;
 STATIC EFI_HANDLE mDevice;
 STATIC EFI_HANDLE mTestVolume;
+extern EFI_GUID gRockchipFirmwareBootDeviceProtocolGuid;
 STATIC CONST EFI_GUID mSetupFile =
   { 0x4ba14f5a, 0x91c3, 0x492c, { 0x9b, 0xeb, 0xc5, 0xf7, 0x71, 0xbc, 0x2b, 0xad } };
 STATIC CONST EFI_GUID mPickerFile =
@@ -130,6 +137,124 @@ MountTestVolume (VOID)
 
   Report ("FIXTURE SHELL FV %r\r\n", Status);
   return Status;
+}
+
+STATIC
+EFI_STATUS
+MarkResourceDisk (VOID)
+{
+  EFI_HANDLE *Handles;
+  EFI_PARTITION_INFO_PROTOCOL *Info;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+  EFI_DEVICE_PATH_PROTOCOL *Remaining;
+  EFI_HANDLE Disk;
+  UINTN Count;
+  EFI_STATUS Status;
+
+  EfiBootManagerConnectAll ();
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiPartitionInfoProtocolGuid, NULL, &Count, &Handles);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = EFI_NOT_FOUND;
+  for (UINTN Index = 0; Index < Count; Index++) {
+    if (EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEfiPartitionInfoProtocolGuid, (VOID **)&Info)) ||
+        Info->Type != PARTITION_TYPE_GPT || !CompareGuid (&Info->Info.Gpt.PartitionTypeGUID, &gM6ResourcePartitionGuid)) {
+      continue;
+    }
+    Path = DuplicateDevicePath (DevicePathFromHandle (Handles[Index]));
+    if (Path == NULL) {
+      Status = EFI_OUT_OF_RESOURCES;
+      break;
+    }
+    for (Node = Path; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+      if (DevicePathType (Node) == MEDIA_DEVICE_PATH && DevicePathSubType (Node) == MEDIA_HARDDRIVE_DP) {
+        SetDevicePathEndNode (Node);
+        Remaining = Path;
+        Status = gBS->LocateDevicePath (&gEfiBlockIoProtocolGuid, &Remaining, &Disk);
+        if (!EFI_ERROR (Status) && IsDevicePathEnd (Remaining)) {
+          Status = gBS->InstallMultipleProtocolInterfaces (&Disk, &gRockchipFirmwareBootDeviceProtocolGuid, NULL, NULL);
+        }
+        break;
+      }
+    }
+    FreePool (Path);
+    break;
+  }
+  FreePool (Handles);
+  return Status;
+}
+
+STATIC
+VOID
+RemoveVirtLogoProvider (VOID)
+{
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  VOID *Provider;
+
+  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEdkiiPlatformLogoProtocolGuid, NULL, &Count, &Handles))) {
+    return;
+  }
+  for (UINTN Index = 0; Index < Count; Index++) {
+    if (!EFI_ERROR (gBS->HandleProtocol (Handles[Index], &gEdkiiPlatformLogoProtocolGuid, &Provider))) {
+      gBS->UninstallProtocolInterface (Handles[Index], &gEdkiiPlatformLogoProtocolGuid, Provider);
+    }
+  }
+  FreePool (Handles);
+}
+
+STATIC
+BOOLEAN
+ExerciseBootLogo (
+  IN EFI_HANDLE Parent
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_HANDLE Child;
+  EFI_STATUS Status;
+  EFI_INPUT_KEY Key;
+  UINTN Index;
+  EDKII_BOOT_LOGO2_PROTOCOL *BootLogo;
+  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Bitmap;
+  UINTN X;
+  UINTN Y;
+  UINTN W;
+  UINTN H;
+
+  Path = FileDevicePath (mDevice, L"\\LOGODXE.EFI");
+  if (Path == NULL) {
+    return FALSE;
+  }
+  Status = gBS->LoadImage (FALSE, Parent, Path, NULL, 0, &Child);
+  FreePool (Path);
+  if (EFI_ERROR (Status)) {
+    return FALSE;
+  }
+
+  RemoveVirtLogoProvider ();
+  Status = gBS->StartImage (Child, NULL, NULL);
+  Report ("FIXTURE LOGO DRIVER %r\r\n", Status);
+  Status = MarkResourceDisk ();
+  Report ("FIXTURE RESOURCE DISK %r\r\n", Status);
+  Status = M6ShowBootLogo ();
+  Report ("FIXTURE SPLASH mode=%u %r\r\n", M6LogoMode (), Status);
+  if (!EFI_ERROR (gBS->LocateProtocol (&gEdkiiBootLogo2ProtocolGuid, NULL, (VOID **)&BootLogo))) {
+    Status = BootLogo->GetBootLogo (BootLogo, &Bitmap, &X, &Y, &W, &H);
+    Report ("FIXTURE BOOT LOGO2 %r\r\n", Status);
+  }
+  do {
+    gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
+    Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
+  } while (Status == EFI_NOT_READY);
+
+  M6DismissBootLogo ();
+  gST->ConOut->ClearScreen (gST->ConOut);
+  if (Key.ScanCode == SCAN_ESC) {
+    Report ("FIXTURE BOOT INFORMATION\r\n");
+  }
+  return Key.ScanCode == SCAN_F12;
 }
 
 STATIC
@@ -313,7 +438,7 @@ FixtureEntry (
                     sizeof (Seeded), &Seeded);
   SetRows (25);
   ReportState ();
-  App = L"\\SETUP.EFI";
+  App = ExerciseBootLogo (ImageHandle) ? L"\\PICKER.EFI" : L"\\SETUP.EFI";
   for (;;) {
     Launch (ImageHandle, App);
     ReportState ();

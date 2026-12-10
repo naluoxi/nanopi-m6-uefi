@@ -21,6 +21,7 @@ typedef enum {
   Timeout,
   SecureState,
   Shell,
+  Logo,
   SaveExit,
   DiscardExit,
   Save,
@@ -102,6 +103,7 @@ STATIC CONST ROW mBoot[] = {
 STATIC CONST ROW mTools[] = {
   { L"UEFI Shell", Shell, L"Launch the standard Shell packaged in the firmware volume." },
   { L"EFI file browser", Override, L"Choose an EFI boot entry or browse a readable device." },
+  { L"Logo Manager", Logo, L"Preview and manage the boot logo and its separate resource partition." },
 };
 
 STATIC CONST ROW mExit[] = {
@@ -315,6 +317,9 @@ RunAction (
       break;
     case Override:
       BootItems (Setup, PickDirect);
+      break;
+    case Logo:
+      LogoManager (Setup);
       break;
     case Shell:
       StartShell (Setup);
@@ -596,6 +601,7 @@ SetupEntry (
   IN EFI_SYSTEM_TABLE *SystemTable
   )
 {
+  M6DismissBootLogo ();
   return RunSetup (FALSE);
 }
 
@@ -606,5 +612,6 @@ PickerEntry (
   IN EFI_SYSTEM_TABLE *SystemTable
   )
 {
+  M6DismissBootLogo ();
   return RunSetup (TRUE);
 }

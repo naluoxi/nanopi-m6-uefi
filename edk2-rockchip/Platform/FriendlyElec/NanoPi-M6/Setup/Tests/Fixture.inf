@@ -15,11 +15,14 @@
   Fixture.c
 
 [Packages]
+  Silicon/Rockchip/RockchipPkg.dec
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   ShellPkg/ShellPkg.dec
 
 [LibraryClasses]
+  BaseMemoryLib
+  M6LogoLib
   BaseLib
   DevicePathLib
   DxeServicesTableLib
@@ -32,12 +35,18 @@
   UefiRuntimeServicesTableLib
 
 [Protocols]
+  gEdkiiPlatformLogoProtocolGuid
+  gEfiBlockIoProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gRockchipFirmwareBootDeviceProtocolGuid
+  gEdkiiBootLogo2ProtocolGuid
   gEfiFirmwareVolume2ProtocolGuid
   gEfiLoadedImageProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
   gEfiSerialIoProtocolGuid
 
 [Guids]
+  gM6ResourcePartitionGuid
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid
   gUefiShellFileGuid

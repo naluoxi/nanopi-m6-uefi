@@ -29,15 +29,23 @@
   Logo.idf
 
 [Packages]
+  Silicon/Rockchip/RockchipPkg.dec
   MdeModulePkg/MdeModulePkg.dec
   MdePkg/MdePkg.dec
 
 [LibraryClasses]
+  M6LogoLib
+  MemoryAllocationLib
+  PcdLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
   DebugLib
 
+[FixedPcd]
+  gRockchipTokenSpaceGuid.PcdNanoPiSetupUi
+
 [Protocols]
+  gM6DefaultLogoProtocolGuid
   gEfiHiiDatabaseProtocolGuid        ## CONSUMES
   gEfiHiiImageExProtocolGuid         ## CONSUMES
   gEfiHiiPackageListProtocolGuid     ## PRODUCES CONSUMES

@@ -17,6 +17,9 @@
 #include <Protocol/HiiPackageList.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/DebugLib.h>
+#include <Library/M6LogoLib.h>
+#include <Library/MemoryAllocationLib.h>
+#include <Library/PcdLib.h>
 
 typedef struct {
   EFI_IMAGE_ID                             ImageId;
@@ -52,7 +55,7 @@ STATIC LOGO_ENTRY                 mLogos[] = {
 STATIC
 EFI_STATUS
 EFIAPI
-GetImage (
+GetDefaultImage (
   IN     EDKII_PLATFORM_LOGO_PROTOCOL        *This,
   IN OUT UINT32                              *Instance,
   OUT EFI_IMAGE_INPUT                        *Image,
@@ -87,9 +90,64 @@ GetImage (
                         );
 }
 
-STATIC EDKII_PLATFORM_LOGO_PROTOCOL  mPlatformLogo = {
-  GetImage
-};
+STATIC
+EFI_STATUS
+EFIAPI
+GetImage (
+  IN EDKII_PLATFORM_LOGO_PROTOCOL *This,
+  IN OUT UINT32 *Instance,
+  OUT EFI_IMAGE_INPUT *Image,
+  OUT EDKII_PLATFORM_LOGO_DISPLAY_ATTRIBUTE *Attribute,
+  OUT INTN *OffsetX,
+  OUT INTN *OffsetY
+  )
+{
+  EFI_STATUS Status;
+  UINT32 Mode;
+  UINTN Size;
+  VOID *Data;
+  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
+
+  if (!FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    return GetDefaultImage (This, Instance, Image, Attribute, OffsetX, OffsetY);
+  }
+  if (Instance == NULL || Image == NULL || Attribute == NULL || OffsetX == NULL || OffsetY == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  Mode = M6LogoMode ();
+  if (Mode == M6_LOGO_OFF || *Instance != 0) {
+    return EFI_NOT_FOUND;
+  }
+
+  Gop = M6ConsoleGop ();
+  if (Mode == M6_LOGO_CUSTOM && Gop != NULL && !EFI_ERROR (M6ReadLogo (&Data, &Size))) {
+    Status = M6DecodeLogo (Data, Size, Image);
+    FreePool (Data);
+    if (!EFI_ERROR (Status)) {
+      Status = M6FitLogo (Gop, Image);
+      if (!EFI_ERROR (Status)) {
+        (*Instance)++;
+        *Attribute = EdkiiPlatformLogoDisplayAttributeCenter;
+        *OffsetX = 0;
+        *OffsetY = 0;
+        return EFI_SUCCESS;
+      }
+      FreePool (Image->Bitmap);
+    }
+  }
+
+  Status = GetDefaultImage (This, Instance, Image, Attribute, OffsetX, OffsetY);
+  if (!EFI_ERROR (Status) && Gop != NULL) {
+    Status = M6FitLogo (Gop, Image);
+    if (EFI_ERROR (Status)) {
+      FreePool (Image->Bitmap);
+    }
+  }
+  return Status;
+}
+
+STATIC EDKII_PLATFORM_LOGO_PROTOCOL mPlatformLogo = { GetImage };
+STATIC EDKII_PLATFORM_LOGO_PROTOCOL mM6DefaultLogo = { GetDefaultImage };
 
 /**
   Entrypoint of this module.
@@ -163,6 +221,15 @@ InitializeLogo (
                     &Handle,
                     &gEdkiiPlatformLogoProtocolGuid,
                     &mPlatformLogo,
+                    NULL
+                    );
+  }
+
+  if (!EFI_ERROR (Status) && FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    Status = gBS->InstallMultipleProtocolInterfaces (
+                    &Handle,
+                    &gM6DefaultLogoProtocolGuid,
+                    &mM6DefaultLogo,
                     NULL
                     );
   }

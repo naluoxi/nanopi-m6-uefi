@@ -31,7 +31,8 @@
 | 2A | 文本 Setup、DEL/F12、启动项管理、配置提交与默认恢复，使用 Mac QEMU/HVF 离线验收 |
 | 2B | 备用 TF 验收 M6 HDMI、UART、物理 USB 键盘、启动快捷键和变量写入 |
 | 3A.1 | 固件 CPU 参数、RTC、嵌入式 FDT 的 USB/GPU/NPU 配置及离线验证 |
-| 3A.2 / 3A.3 | Logo Manager 与 iPXE，分别验收 |
+| 3A.2 | [Logo Manager](../phase3a/LOGO-MANAGER.md) 和独立资源区 |
+| 3A.3 | iPXE |
 | 4 | 共享本地/UART/网络 TUI，TCP 与 Web TTY |
 | 5 | eMMC Recovery、独立恢复和固件更新 |
 | 6 | Watchdog、成功标记和故障回退 |

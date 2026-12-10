@@ -65,21 +65,31 @@ FreeChoices (
 
 STATIC
 BOOLEAN
-EfiSuffix (
-  IN CONST CHAR16 *Name
+FileSuffix (
+  IN CONST CHAR16 *Name,
+  IN CONST CHAR16 *Suffix
   )
 {
   UINTN Length = StrLen (Name);
-  return Length > 4 && Name[Length - 4] == L'.' &&
-         CharToUpper (Name[Length - 3]) == L'E' &&
-         CharToUpper (Name[Length - 2]) == L'F' &&
-         CharToUpper (Name[Length - 1]) == L'I';
+  UINTN Tail = StrLen (Suffix);
+
+  if (Length <= Tail) {
+    return FALSE;
+  }
+  Name += Length - Tail;
+  while (*Suffix != 0) {
+    if (CharToUpper (*Name++) != CharToUpper (*Suffix++)) {
+      return FALSE;
+    }
+  }
+  return TRUE;
 }
 
 STATIC
 EFI_STATUS
 ReadChoices (
   IN EFI_FILE_PROTOCOL *Folder,
+  IN CONST CHAR16 *Extension,
   OUT FILE_CHOICE **Choices,
   OUT UINTN *Count
   )
@@ -122,7 +132,7 @@ ReadChoices (
 
     Directory = (Entry->Attribute & EFI_FILE_DIRECTORY) != 0;
     if (StrCmp (Entry->FileName, L".") == 0 || StrCmp (Entry->FileName, L"..") == 0 ||
-        (!Directory && !EfiSuffix (Entry->FileName))) {
+        (!Directory && !FileSuffix (Entry->FileName, Extension))) {
       continue;
     }
 
@@ -261,12 +271,15 @@ PickFile (
   IN OUT SETUP *Setup,
   IN EFI_HANDLE Handle,
   IN EFI_FILE_PROTOCOL *Root,
-  IN BOOLEAN Create
+  IN CONST CHAR16 *Extension,
+  IN CONST CHAR16 *Title,
+  IN BOOLEAN OfferFallback,
+  IN SETUP_FILE_ACTION Action,
+  IN VOID *ActionContext
   )
 {
   EFI_FILE_PROTOCOL *Folder;
   EFI_FILE_PROTOCOL *Fallback;
-  EFI_DEVICE_PATH_PROTOCOL *DevicePath;
   CHAR16 Path[512];
   CHAR16 Next[512];
   CHAR16 Context[640];
@@ -283,7 +296,7 @@ PickFile (
   BOOLEAN AtRoot;
   BOOLEAN DefaultEntry;
 
-  HasFallback = !EFI_ERROR (Root->Open (Root, &Fallback, REMOVABLE_ENTRY, EFI_FILE_MODE_READ, 0));
+  HasFallback = OfferFallback && !EFI_ERROR (Root->Open (Root, &Fallback, REMOVABLE_ENTRY, EFI_FILE_MODE_READ, 0));
   if (HasFallback) {
     Fallback->Close (Fallback);
   }
@@ -297,7 +310,7 @@ PickFile (
       return;
     }
 
-    Status = ReadChoices (Folder, &Choices, &Count);
+    Status = ReadChoices (Folder, Extension, &Choices, &Count);
     Folder->Close (Folder);
     if (EFI_ERROR (Status)) {
       FreeChoices (Choices, Count);
@@ -306,7 +319,7 @@ PickFile (
     }
 
     AtRoot = Path[1] == 0;
-    DefaultEntry = !Create && HasFallback && AtRoot;
+    DefaultEntry = HasFallback && AtRoot;
     Prefix = (!AtRoot || DefaultEntry) ? 1 : 0;
     Items = AllocatePool (MAX (1, Count + Prefix) * sizeof (*Items));
     if (Items == NULL) {
@@ -323,7 +336,7 @@ PickFile (
     }
 
     UnicodeSPrint (Context, sizeof (Context), L"%s  %s", Device, Path);
-    Pick = PickListAt (&Setup->Console, L"EFI File Browser", Context, Items, Count + Prefix);
+    Pick = PickListAt (&Setup->Console, Title, Context, Items, Count + Prefix);
     Done = Pick == MAX_UINTN && AtRoot;
     if (!AtRoot && (Pick == 0 || Pick == MAX_UINTN)) {
       Index = StrLen (Path) - 1;
@@ -338,7 +351,7 @@ PickFile (
       } else {
         Index = Pick - Prefix;
         if (StrLen (Path) + StrLen (Choices[Index].Name) + 2 > ARRAY_SIZE (Next)) {
-          Message (&Setup->Console, L"EFI File Browser", L"Directory path exceeds the supported length.");
+          Message (&Setup->Console, Title, L"Directory path exceeds the supported length.");
           FreePool (Items);
           FreeChoices (Choices, Count);
           continue;
@@ -351,13 +364,7 @@ PickFile (
       if (Pick >= Prefix && Choices[Pick - Prefix].Directory) {
         StrCpyS (Path, ARRAY_SIZE (Path), Next);
       } else {
-        DevicePath = FileDevicePath (Handle, Next);
-        if (DevicePath != NULL) {
-          BootPath (Setup, DevicePath, Next, Create);
-          FreePool (DevicePath);
-        }
-
-        Done = Create;
+        Done = Action (Setup, Handle, Root, Next, ActionContext);
       }
     }
 
@@ -370,9 +377,13 @@ PickFile (
 }
 
 VOID
-BrowseEfi (
+BrowseFiles (
   IN OUT SETUP *Setup,
-  IN BOOLEAN Create
+  IN CONST CHAR16 *Extension,
+  IN CONST CHAR16 *Title,
+  IN BOOLEAN OfferFallback,
+  IN SETUP_FILE_ACTION Action,
+  IN VOID *Context
   )
 {
   EFI_HANDLE *Handles;
@@ -385,11 +396,6 @@ BrowseEfi (
   CHAR16 Label[120];
   CHAR16 Device[96];
   EFI_STATUS Status;
-
-  if (Create && SettingsChanged (Setup)) {
-    Message (&Setup->Console, L"Pending Changes", L"Save or discard pending changes before creating a Boot#### entry.");
-    return;
-  }
 
   EfiBootManagerConnectAll ();
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &Count, &Handles);
@@ -433,7 +439,7 @@ BrowseEfi (
       if (EFI_ERROR (Status)) {
         StatusMessage (&Setup->Console, L"Cannot open file system", Status);
       } else {
-        PickFile (Setup, Handles[Pick], Root, Create);
+        PickFile (Setup, Handles[Pick], Root, Extension, Title, OfferFallback, Action, Context);
         Root->Close (Root);
       }
     }
@@ -447,6 +453,39 @@ BrowseEfi (
 
   FreePool (Items);
   FreePool (Handles);
+}
+
+STATIC
+BOOLEAN
+ChooseEfi (
+  IN OUT SETUP *Setup,
+  IN EFI_HANDLE Handle,
+  IN EFI_FILE_PROTOCOL *Root,
+  IN CHAR16 *Path,
+  IN VOID *Context
+  )
+{
+  BOOLEAN Create = *(BOOLEAN *)Context;
+  EFI_DEVICE_PATH_PROTOCOL *DevicePath = FileDevicePath (Handle, Path);
+  if (DevicePath != NULL) {
+    BootPath (Setup, DevicePath, Path, Create);
+    FreePool (DevicePath);
+  }
+  return Create;
+}
+
+VOID
+BrowseEfi (
+  IN OUT SETUP *Setup,
+  IN BOOLEAN Create
+  )
+{
+  if (Create && SettingsChanged (Setup)) {
+    Message (&Setup->Console, L"Pending Changes", L"Save or discard pending changes before creating a Boot#### entry.");
+    return;
+  }
+
+  BrowseFiles (Setup, L".efi", L"EFI File Browser", !Create, ChooseEfi, &Create);
 }
 
 EFI_STATUS

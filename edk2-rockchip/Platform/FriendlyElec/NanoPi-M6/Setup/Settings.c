@@ -9,7 +9,7 @@
 STATIC CONST EFI_GUID mRockchipSetupGuid =
   { 0x10f41c33, 0xa468, 0x42cd, { 0x85, 0xee, 0x70, 0x43, 0x21, 0x3f, 0x73, 0xa3 } };
 
-STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME };
+STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME, M6_LOGO_VARIABLE };
 
 STATIC
 VOID
@@ -105,7 +105,7 @@ SettingNumber (
     return Item->PendingSize == sizeof (UINT32) ? ReadUnaligned32 (Item->Pending) : 2;
   }
 
-  if (Id == SettingDevices) {
+  if (Id == SettingDevices || Id == SettingLogo) {
     return Item->PendingSize == sizeof (UINT32) ? ReadUnaligned32 (Item->Pending) : 0;
   }
 
@@ -314,6 +314,7 @@ SettingsDefaults (
 
   PendingSet (&Setup->Settings[SettingCpu], 0, NULL);
   PendingSet (&Setup->Settings[SettingDevices], 0, NULL);
+  PendingSet (&Setup->Settings[SettingLogo], 0, NULL);
   Setup->RtcEdits = 0;
   return EFI_SUCCESS;
 }

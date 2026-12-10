@@ -16,13 +16,15 @@ import time
 
 
 class Qemu:
-    def __init__(self, output, apps, qemu, firmware, *, serial_input=False):
+    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None):
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.apps = apps.resolve()
         self.qemu = qemu
         self.firmware = firmware
         self.serial_input = serial_input
+        self.logo_disk = logo_disk
+        self.logo_assets = logo_assets
         self.process = None
         self.connection = None
         self.channel = None
@@ -44,6 +46,10 @@ class Qemu:
             ("NanoPiBootPicker.efi", "PICKER.EFI"),
         ):
             shutil.copy2(self.apps / name, esp / target)
+        if self.logo_disk is not None:
+            shutil.copy2(self.apps / "LogoDxe.efi", esp / "LOGODXE.EFI")
+            for asset in self.logo_assets.iterdir():
+                shutil.copy2(asset, esp / asset.name)
         acceptance_volume = self.apps / "Acceptance.fv"
         if acceptance_volume.exists():
             shutil.copy2(acceptance_volume, esp / "ACCEPT.FV")
@@ -78,6 +84,9 @@ class Qemu:
             "-device", "virtio-gpu-pci,xres=1280,yres=1024",
             "-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0",
         ]
+        if self.logo_disk is not None:
+            command += ["-drive", f"if=none,format=raw,file={self.logo_disk.resolve()},id=resources",
+                        "-device", "virtio-blk-pci,drive=resources"]
         if self.serial_input:
             index = command.index("-device", command.index("virtio-blk-pci,drive=esp,bootindex=1"))
             del command[index:index + 2]

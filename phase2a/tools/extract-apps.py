@@ -34,8 +34,8 @@ def firmware_files(volume):
         offset = (offset + size + 7) & ~7
 
 
-def application(file):
-    if file[18] != 9:
+def application(file, file_type=9):
+    if file[18] != file_type:
         raise ValueError("expected EFI_FV_FILETYPE_APPLICATION")
     offset = 24
     while offset + 4 <= len(file):
@@ -57,8 +57,14 @@ def main():
     parser.add_argument("volume", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--acceptance-volume", action="store_true", help="verify the test FV contains only the three product apps")
+    parser.add_argument("--logo-driver", action="store_true", help="also extract the production Logo DXE driver")
     args = parser.parse_args()
-    targets = APPS
+    if args.logo_driver and args.acceptance_volume:
+        parser.error("the test driver is copied separately from Acceptance.fv")
+    targets = dict(APPS)
+    logo = UUID("4b55f0bc-8b1a-11ec-bd4b-f42a7dcb925d")
+    if args.logo_driver:
+        targets[logo] = "LogoDxe"
     args.output.mkdir(parents=True, exist_ok=True)
     seen = set()
     for guid, file in firmware_files(args.volume.read_bytes()):
@@ -69,7 +75,7 @@ def main():
         if guid in seen:
             raise ValueError(f"duplicate FFS {guid}")
         seen.add(guid)
-        binary = application(file)
+        binary = application(file, 7 if guid == logo else 9)
         name = targets[guid]
         (args.output / f"{name}.ffs").write_bytes(file)
         (args.output / f"{name}.efi").write_bytes(binary)
