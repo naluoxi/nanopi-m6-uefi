@@ -1,12 +1,21 @@
 # Next session handoff
 
-The Phase 2A public baseline remains in `main` and `milestone/phase2a`. `master` retains the upstream reference. Phase 3A through iPXE/DHCP/PXE has passed offline acceptance. Phase 4A lives in the local `feature/system-recovery` branch, based on Phase 3A.3 commit `34133947`. Keep the [pinned gitlinks](phase0/submodules.lock) and read the [current status](STATUS.md) before building or deploying.
+Start from `main` or the annotated `milestone/phase4a` tag. Phase 3A.1 through 4A.1 passed offline acceptance. The `milestone/phase2a` tag preserves the earlier public baseline. `master` retains the upstream reference. Keep the [pinned gitlinks](phase0/submodules.lock).
 
-Phase 4A artifacts are under `.local/artifacts/phase4a/recovery/`. The [Recovery design](recovery/docs/DESIGN.md) describes the build and startup paths. The [validation report](recovery/docs/VALIDATION.md) records the firmware commit, Recovery profiles, checksums and runnable harnesses. Phase 4A.1 adds the [Recovery build entry point](recovery/docs/BUILD.md) and [cold build evidence](recovery/docs/ACCEPTANCE-4A1.md) under `.local/artifacts/phase4a.1/recovery/`. The simulated GPT disk exists solely for QEMU. The actual eMMC must be provisioned using its independently verified identity and geometry.
+The private publication handoff is under `.local/closeout/phase4a/`. It indexes the accepted firmware, Desktop Recovery media, SHA-256 sums, build logs and test screenshots. Build records retain the original source IDs. The published commits group those changes by feature. Rebuilding may change the image bytes because the firmware includes a Git description. The simulated Recovery GPT disk is for QEMU. For physical deployment identify the actual eMMC and use the matching ESP and live partition images.
 
-## Physical acceptance queue
+## Board acceptance order
 
-1. Preserve the working TF and NVMe. Wait for known-good spare TF, reader, UART/HDMI or equivalent capture, eMMC and an independent test target. Obtain authorization before board writes, reboot, shutdown or media changes.
-2. Prove a cold boot from known-good spare TF. Follow [Phase 1B](phase1a/PHASE1B.md) to verify the Mainline FDT and the unmodified official installer on a scratch target. Run Phase 2B for physical keyboard, HDMI, UART, hotkeys, Shell and variable durability.
-3. Use the [eMMC deployment plan](recovery/docs/DEPLOY.md) to validate independent Recovery, first with the production NVMe physically disconnected. Confirm the eMMC PARTUUID, board FDT, all three firmware routes, public-key SSH, read-only media and fallback behavior.
-4. Keep firmware updating, Watchdog, Runtime MMC and production media hiding out of that first Recovery deployment. Firmware and Recovery update paths can then be tested independently.
+This queue is for the next authorized physical session. Preserve the active TF and production NVMe. Obtain separate authorization before board writes, reboot, shutdown, power cycling or media changes.
+
+1. Connect UART and PicoKVM. Confirm early serial capture, HDMI and keyboard input. With independently identified spare TF media, prove a known-good cold boot and the rollback path before any new board test.
+2. Boot the newer EDK2 from the spare TF. Record the exact image SHA-256, cold-boot UART log, displayed firmware version and Linux device-tree model. Verify the embedded Mainline FDT handoff.
+3. Exercise DEL, F11 and F12, BIOS Setup and the Shell. Before Recovery is staged, check that F11 returns to normal boot when media is absent. Check firmware-stage variable persistence separately from the known MMC runtime limit.
+4. Boot an unmodified official ARM64 ISO from USB. Keep production NVMe isolated and use a scratch target for any installation. Follow the [Phase 1B test plan](phase1a/PHASE1B.md).
+5. Confirm GMAC1 link and DHCP, then verify iPXE automatic discovery from the local iVentoy deployment. Capture the resolved boot target and successful chainload. Use the [network test matrix](phase3a/IPXE.md) to distinguish native PXE, iPXE and server behavior.
+6. Verify CPU settings and readback, RTC, Logo Manager and logo fallback. Record firmware clock settings separately from Linux CPUFreq.
+7. Stage **Desktop Recovery** on the independently verified 32 GB eMMC according to the [deployment plan](recovery/docs/DEPLOY.md). Verify each written extent and retain the spare TF rollback.
+8. With production NVMe physically disconnected, cold boot the eMMC and verify F11, Tools and F12. Confirm that Linux mounts the Recovery PARTUUID read-only, uses a RAM OverlayFS and keeps BootOrder.
+9. Test the Recovery HDMI console, UART, public-key SSH, XFCE and GParted. Exercise disk writes only on the identified scratch target.
+
+Record hardware results separately from the [offline acceptance](STATUS.md). The next session remains focused on board validation. Firmware updates, Watchdog, Runtime MMC and Secure Boot stay parked.

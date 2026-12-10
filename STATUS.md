@@ -12,7 +12,7 @@
 | 3A.2 | Accepted offline | BMP Logo Manager, optional firmware-disk resource partition, boot splash and recovery to built-in logo. See the [Logo Manager report](phase3a/LOGO-MANAGER.md). |
 | 3A.3 | Accepted offline | [Embedded ARM64 iPXE](phase3a/IPXE.md), three preboot boot methods, DHCP/PXE discovery and ordinary EFI boot options. |
 | 4A | Accepted offline | [System Recovery](recovery/docs/DESIGN.md) with Debian ARM64 Core/Desktop, dedicated eMMC candidate layout, Live ISO and iPXE. |
-| 4A.1 | Offline verified, awaiting acceptance | [One-command Recovery builds](recovery/docs/BUILD.md), recorded packages and [cold Desktop ISO/eMMC verification](recovery/docs/ACCEPTANCE-4A1.md). |
+| 4A.1 | Accepted offline | [One-command Recovery builds](recovery/docs/BUILD.md), recorded packages and [cold Desktop ISO/eMMC verification](recovery/docs/ACCEPTANCE-4A1.md). |
 | 4B | Waiting for hardware and authorization | [Board deployment and acceptance](recovery/docs/DEPLOY.md) with spare media and the production NVMe isolated. |
 
 ## Current reuse and verification
@@ -26,8 +26,9 @@
 | CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Actual clock, regulator and power-off RTC behavior await hardware validation. |
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. USB roles and Linux driver behavior await board checks. |
 | Boot Logo | Existing FriendlyElec HII image, Platform Logo, GOP, BootLogoLib and BootLogo2 | Validated user BMP import, storage, splash, fallback and UART management on virt. Physical firmware media, HDMI and OS handoff await board testing. |
-| iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. Native M6 GMAC1, physical link and firmware-borne boot remain hardware acceptance. |
-| Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core boots without NVMe. Desktop starts on demand. See [the validation report](recovery/docs/VALIDATION.md) and the separate board acceptance plan. |
+| iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. Native M6 GMAC1, physical link, DHCP server interoperability and iVentoy remain hardware acceptance. |
+| Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core and Desktop boot without NVMe on virt. Desktop eMMC starts in the shell and can launch XFCE. Native NanoPi launch, display and eMMC geometry require board verification. |
+| Recovery builds | Debian ARM64 mmdebstrap, GRUB, Live Boot, Mac HVF and a native Debian entry point | Desktop no-cache, Core Snapshot and cached Desktop builds completed. The [build guide](recovery/docs/BUILD.md) documents public inputs and Git-tracked package records. |
 | Network TTY and Secure Boot | Existing network, console and security foundations | Optional native TCP/Web TTY after Recovery. Reliable updating precedes production storage hiding and Runtime MMC. |
 
 Further source paths and prior evidence are in the [baseline matrix](phase0/ARCHITECTURE.md), [Setup architecture](phase2a/ARCHITECTURE.md) and [project roadmap](phase0/PROJECT.md).

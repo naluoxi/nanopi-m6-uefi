@@ -34,6 +34,7 @@
 | 3A.2 | [Logo Manager](../phase3a/LOGO-MANAGER.md) 和独立资源区 |
 | 3A.3 | [内嵌 iPXE](../phase3a/IPXE.md)、EDK2 原生栈开关、启动网络策略与隔离环境验收 |
 | 4A | [独立 Recovery](../recovery/docs/DESIGN.md)、F11 启动、ARM64 Live ISO 与 iPXE |
+| 4A.1 | Mac HVF 一键构建、原生 Debian ARM64、Snapshot 与 Desktop eMMC 离线验收，见 [构建说明](../recovery/docs/BUILD.md) |
 | 4B | 获得实机授权后按 [部署与验收](../recovery/docs/DEPLOY.md) 验证 eMMC 独立恢复 |
 | 5 | 独立固件和 Recovery 更新，评估可靠更新及回滚 |
 | 6 | Watchdog、成功标记和故障回退 |
@@ -51,10 +52,6 @@ Phase 1 的源码子任务从三方树开始。将固件的 Vendor DTB、原板�
 
 Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板上验收方案](../phase1a/PHASE1B.md)。
 
-Phase 2A 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/RESULTS.md)。Phase 1B 和 2B 等物理设备及明确授权。Phase 3A 离线工作优先确认现有 CPU 设置的可复用接口和 RTC 状态，分别定义读回证据；Shell 已接入 Setup，仍需板上验证，Logo 导入和 iPXE 各自保持独立入口。
+Phase 2A 和 2A.1 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/POLISH.md)。Phase 3A 的 CPU/RTC、Logo 和网络启动均通过离线验收。CPU 设置区分固件 SCMI、OS FDT 和 Linux CPUFreq。iPXE 已覆盖 DHCP、BOOTP 和 ProxyDHCP，本地 iVentoy 互操作留待实机。Phase 4A 与 4A.1 的 Recovery 构建和启动已在 QEMU/HVF 通过。实机部署优先用 Desktop，默认进入 Shell。
 
-Phase 2A.1 收口工作见 [界面、介质重扫和 Shell 验收](../phase2a/POLISH.md)。Phase 3A.1 已获准开展，后续 Logo 和 iPXE 分期处理。
-
-当前阶段状态及待验收项目见 [开发进度](../STATUS.md)。
-
-[Phase 3A.1 平台架构](../phase3a/PLATFORM-SETTINGS.md)区分固件 SCMI 频率、OS FDT 和 Linux CPUFreq，记录时钟与设备策略的生效时机、校验和失败回退。
+下一次先验收恢复路径和硬件，再决定是否开始后续开发。详见 [开发状态](../STATUS.md) 和 [实机验收顺序](../NEXT-SESSION.md)。

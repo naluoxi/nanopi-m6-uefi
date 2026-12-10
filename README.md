@@ -4,14 +4,14 @@ An independent, board-specific fork of [edk2-porting/edk2-rk3588](https://github
 
 ## Current status
 
-**Phase 2A.1 has passed offline build and QEMU/HVF acceptance. This experimental firmware has not booted on the NanoPi M6 V1.** The `milestone/phase2a` tag identifies source and test tooling. Experimental images and local evidence remain outside Git.
+**Phase 4A.1 passed offline acceptance. NanoPi M6 V1 boot and physical eMMC deployment remain pending.** The `milestone/phase4a` tag records the reviewed source. Firmware images and local evidence stay outside Git.
 
-- Phase 0 pinned the build inputs and verified the stock firmware layout.
-- Phase 1A embedded the upstream NanoPi M6 V1 Mainline FDT and retained Vendor DTB support.
-- Phase 2A and 2A.1 added the classic blue/gray text Setup, standard EFI boot management, a one-time picker, USB rescan and EFI file browsing. The image's own EDK2 Shell passed interactive tests through Tools, the picker and a serial-only console on generic AArch64 QEMU.
-- Phase 1B and 2B are pending physical recovery equipment and dedicated test media. The board's startup chain, original-ISO installation and hardware variable persistence remain open.
+- Embedded Mainline FDT, classic text Setup, EFI boot management and the firmware's own UEFI Shell.
+- CPU and RTC settings, FDT device policies, and persistent boot logo management.
+- Embedded SNP iPXE with native PXE alongside DHCP, BOOTP and ProxyDHCP discovery on the iPXE path.
+- Independent Debian ARM64 Recovery, with Core and Desktop media, a verified no-cache Desktop build, and tested eMMC launch through the generic HVF harness.
 
-See the [development status and reuse matrix](STATUS.md), [Phase 2A.1 evidence summary](phase2a/POLISH.md), [handoff](NEXT-SESSION.md) and [upstream pin and lock](phase0/UPSTREAM.md).
+See the [status and reuse matrix](STATUS.md) and [board acceptance queue](NEXT-SESSION.md) for the remaining hardware checks.
 
 ## Build and verify
 
@@ -20,15 +20,22 @@ From an isolated Debian amd64 build environment with the [documented dependencie
 ```sh
 git submodule update --init --recursive
 git submodule status --recursive | awk '{print $1, $2}' | diff - phase0/submodules.lock
-LC_ALL=C TZ=UTC ./build.sh --device nanopi-m6 --release RELEASE
+
+ipxe_work=$(mktemp -d)
+git clone https://github.com/ipxe/ipxe.git "$ipxe_work/source"
+git -C "$ipxe_work/source" checkout --detach 12798ec29aa8a64d8675c4378b99f5fe28447afb
+bash phase3a/ipxe/build.sh "$ipxe_work/source" "$ipxe_work/snp.efi"
+
+LC_ALL=C TZ=UTC ./build.sh --device nanopi-m6 --release RELEASE \
+    --edk2-flags "-D M6_IPXE_EFI=$ipxe_work/snp.efi"
 python3 phase0/tools/inspect-image.py RK3588_NOR_FLASH.img
 ```
 
-See [QEMU/HVF instructions](phase2a/TESTING.md) for firmware applications. The `main` branch contains the M6 project. The `master` branch retains upstream history for reference and synchronization.
+See the [iPXE build requirements](phase3a/IPXE.md) and [QEMU/HVF instructions](phase2a/TESTING.md) for firmware applications. The `main` branch contains the M6 project. The `master` branch retains upstream history for reference and synchronization.
 
 ## NanoPi System Recovery
 
-Phase 4A passed offline acceptance for the independent Debian ARM64 rescue system. Core and Desktop produce a standard Live ISO and separate eMMC partition images. Both start in a Linux console. Desktop additionally includes on-demand XFCE and GParted. NanoPi eMMC boot remains pending physical acceptance.
+Phase 4A and 4A.1 passed offline acceptance for the independent Debian ARM64 rescue system. Core and Desktop produce a standard Live ISO and separate eMMC partition images. Both start in a Linux console. Desktop additionally includes on-demand XFCE and GParted. NanoPi eMMC boot remains pending physical acceptance.
 
 On an Apple Silicon Mac with Homebrew QEMU, run:
 
