@@ -15,7 +15,7 @@ if [[ -s builder.pid ]] && kill -0 "$(cat builder.pid)" 2>/dev/null; then
     exit 1
 fi
 if [[ ! -f root.qcow2 ]]; then
-    "$qemu/bin/qemu-img" create -f qcow2 -F qcow2 -b "$base" root.qcow2 22G
+    "$qemu/bin/qemu-img" create -f qcow2 -F qcow2 -b "$base" root.qcow2 "${RECOVERY_BUILDER_DISK:-22G}"
 fi
 if [[ ! -f vars.fd ]]; then cp "$qemu/share/qemu/edk2-arm-vars.fd" vars.fd; fi
 exec "$qemu/bin/qemu-system-aarch64" \

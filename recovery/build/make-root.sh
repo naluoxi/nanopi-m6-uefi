@@ -6,6 +6,15 @@ base=$(cd "$(dirname "$0")/.." && pwd)
 out=$(realpath -m "${1:?Output directory}")
 profile=${RECOVERY_PROFILE:-core}
 mirror=${DEBIAN_MIRROR:-https://deb.debian.org/debian}
+security=https://security.debian.org/debian-security
+source_type=deb
+snapshot=${RECOVERY_SNAPSHOT:-}
+if [[ -n "$snapshot" ]]; then
+    [[ "$snapshot" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]
+    mirror="https://snapshot.debian.org/archive/debian/$snapshot/"
+    security="https://snapshot.debian.org/archive/debian-security/$snapshot/"
+    source_type='deb [check-valid-until=no]'
+fi
 authorized=${RECOVERY_AUTHORIZED_KEYS:-}
 if [[ -n "$authorized" ]]; then
     authorized=$(realpath "$authorized")
@@ -17,17 +26,19 @@ test "$(id -u)" -eq 0
 test "$(dpkg --print-architecture)" = arm64
 test "$profile" = core || test "$profile" = desktop
 mkdir -p "$out"
-root="$out/root"
+root=${RECOVERY_ROOT_PATH:-"$out/root"}
+apt_cache=${RECOVERY_APT_CACHE:-"$out/apt-cache"}
 package_list=("$base/packages/core.txt")
 if [[ "$profile" == desktop ]]; then package_list+=("$base/packages/desktop.txt"); fi
-include=$(cat "${package_list[@]}" | paste -sd ,)
+mapfile -t packages < <(cat "${package_list[@]}")
+include=$(printf '%s\n' "${packages[@]}" | paste -sd ,)
 if [[ ${RECOVERY_REUSE_ROOT:-0} != 1 ]]; then
     mkdir "$root"
     mmdebstrap --architectures=arm64 --mode=root --variant=minbase \
         --aptopt='APT::Install-Recommends "false"' --include="$include" trixie "$root" \
-        "deb $mirror trixie main" "deb $mirror trixie-backports main" \
-        "deb https://security.debian.org/debian-security trixie-security main" \
-        "deb $mirror trixie-updates main"
+        "$source_type $mirror trixie main" "$source_type $mirror trixie-backports main" \
+        "$source_type $security trixie-security main" \
+        "$source_type $mirror trixie-updates main"
 else
     chroot "$root" dpkg-query -W live-boot >/dev/null
 fi
@@ -45,10 +56,18 @@ for fs in dev proc sys; do
 done
 printf '#!/bin/sh\nexit 101\n' > "$root/usr/sbin/policy-rc.d"
 chmod 755 "$root/usr/sbin/policy-rc.d"
+mkdir -p "$apt_cache"
+shopt -s nullglob
+cached_debs=("$apt_cache"/*.deb)
+if (( ${#cached_debs[@]} )); then
+    cp -p "${cached_debs[@]}" "$root/var/cache/apt/archives/"
+fi
 chroot "$root" apt-get update
-if [[ ${RECOVERY_REUSE_ROOT:-0} == 1 && "$profile" == desktop ]]; then
-    mapfile -t desktop_packages < "$base/packages/desktop.txt"
-    chroot "$root" apt-get -y --no-install-recommends install "${desktop_packages[@]}"
+if [[ ${RECOVERY_REUSE_ROOT:-0} == 1 ]]; then
+    if [[ -z "$snapshot" ]]; then
+        chroot "$root" apt-get -y --no-install-recommends dist-upgrade
+    fi
+    chroot "$root" apt-get -y --no-install-recommends install "${packages[@]}"
 fi
 chroot "$root" apt-get -y -t trixie-backports --no-install-recommends install linux-image-arm64
 kernel=$(find "$root/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)
@@ -96,8 +115,11 @@ cp "$root/boot/config-$kernel" "$out/kernel.config"
 chroot "$root" dpkg-query -W -f='${binary:Package}\t${Version}\n' | sort > "$out/packages.tsv"
 cp -r "$root/etc/apt/sources.list.d" "$out/"
 cp "$root/etc/apt/sources.list" "$out/" 2>/dev/null || true
-mkdir -p "$out/apt-cache"
-cp -a "$root"/var/cache/apt/archives/*.deb "$out/apt-cache/" 2>/dev/null || true
+downloaded_debs=("$root"/var/cache/apt/archives/*.deb)
+if (( ${#downloaded_debs[@]} )); then
+    cp -p "${downloaded_debs[@]}" "$apt_cache/"
+fi
+shopt -u nullglob
 chroot "$root" apt-get clean
 rm -rf "$root/var/lib/apt/lists/"*
 rm -f "$root/usr/sbin/policy-rc.d"
