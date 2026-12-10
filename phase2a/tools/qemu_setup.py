@@ -16,7 +16,7 @@ import time
 
 
 class Qemu:
-    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None, network=None, tls_ca=None, network_test=False):
+    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None, network=None, tls_ca=None, network_test=False, recovery_disk=None, memory=512):
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.apps = apps.resolve()
@@ -28,6 +28,8 @@ class Qemu:
         self.network = network
         self.tls_ca = tls_ca
         self.network_test = network_test
+        self.recovery_disk = recovery_disk
+        self.memory = memory
         self.process = None
         self.connection = None
         self.channel = None
@@ -79,8 +81,8 @@ class Qemu:
         self.socket_dir = tempfile.TemporaryDirectory(prefix="m6-uefi-", dir="/tmp")
         sockets = Path(self.socket_dir.name)
         command = [
-            str(self.qemu), "-machine", "virt,accel=hvf,gic-version=3",
-            "-cpu", "host", "-smp", "1", "-m", "512", "-display", "none",
+            str(self.qemu), "-machine", "virt,accel=hvf,gic-version=3" + (",acpi=off" if self.recovery_disk else ""),
+            "-cpu", "host", "-smp", "1", "-m", str(self.memory), "-display", "none",
             "-monitor", "none", "-qmp", f"unix:{sockets / 'qmp.sock'},server=on,wait=off",
             "-chardev", f"socket,id=terminal,path={sockets / 'serial.sock'},server=on,wait=off,logfile=serial.log",
             "-serial", "chardev:terminal", "-nic", "none", "-no-reboot",
@@ -98,6 +100,9 @@ class Qemu:
         if self.logo_disk is not None:
             command += ["-drive", f"if=none,format=raw,file={self.logo_disk.resolve()},id=resources",
                         "-device", "virtio-blk-pci,drive=resources"]
+        if self.recovery_disk is not None:
+            command += ["-drive", f"if=none,format=raw,readonly=on,file={self.recovery_disk.resolve()},id=recovery",
+                        "-device", "virtio-blk-pci,drive=recovery,serial=M6EMMC"]
         if self.serial_input:
             index = command.index("-device", command.index("virtio-blk-pci,drive=esp,bootindex=1"))
             del command[index:index + 2]
@@ -109,7 +114,7 @@ class Qemu:
         self.channel = self.connection.makefile("rwb")
         self.receive()
         self.qmp("qmp_capabilities")
-        if self.serial_input:
+        if self.serial_input or self.recovery_disk is not None:
             self.serial = self.connect("serial.sock")
             self.serial_reader = threading.Thread(target=self.drain_serial, args=(self.serial,))
             self.serial_reader.start()

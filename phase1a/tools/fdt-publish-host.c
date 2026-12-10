@@ -29,6 +29,8 @@
 #define EFI_UNSUPPORTED 3
 #define EFI_BAD_BUFFER_SIZE 4
 #define EFI_NOT_FOUND 14
+#define EFI_ALREADY_STARTED 18
+#define EFI_NOT_STARTED 19
 #define EFI_ERROR(Status) ((Status) != 0)
 #define EFI_SECTION_RAW 0x19
 #define EfiACPIReclaimMemory 9
@@ -64,13 +66,17 @@ static UINT32 compat_mode = FDT_COMPAT_MODE_MAINLINE;
 static const char *mainline_path;
 static const char *vendor_path;
 static int truncate_raw, fail_install, fail_allocate;
-static void *mPlatformFdt, *published;
+static void *mPlatformFdt, *published, *mRecoveryFdt, *mPreviousFdt;
+static int is_m6, registered;
+static const EFI_GUID gM6RecoveryFdtProtocolGuid;
 
 #define PcdConfigTableMode table_mode
 #define PcdFdtCompatMode compat_mode
 #define PcdFdtSupportOverrides 0
 #define PcdGet32(Name) (Name)
 #define PcdGet8(Name) (Name)
+#define PcdNanoPiSetupUi is_m6
+#define FixedPcdGetBool(Name) (Name)
 
 static EFI_STATUS pool(int type, size_t size, void **out) {
     assert(type == EfiACPIReclaimMemory);
@@ -82,10 +88,24 @@ static EFI_STATUS pool(int type, size_t size, void **out) {
 
 static EFI_STATUS install(const EFI_GUID *guid, void *fdt) {
     assert(guid == &gFdtTableGuid);
-    assert(fdt_check_header(fdt) == 0);
+    assert(fdt == NULL || fdt_check_header(fdt) == 0);
     if (fail_install)
         return EFI_LOAD_ERROR;
     published = fdt;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS EfiGetSystemConfigurationTable(const EFI_GUID *guid, void **fdt) {
+    assert(guid == &gFdtTableGuid);
+    if (!published)
+        return EFI_NOT_FOUND;
+    *fdt = published;
+    return EFI_SUCCESS;
+}
+
+static EFI_STATUS install_protocol(void **handle, const EFI_GUID *guid, ...) {
+    assert(guid == &gM6RecoveryFdtProtocolGuid);
+    registered++;
     return EFI_SUCCESS;
 }
 
@@ -99,7 +119,8 @@ static const struct {
     EFI_STATUS (*AllocatePool)(int, size_t, void **);
     EFI_STATUS (*InstallConfigurationTable)(const EFI_GUID *, void *);
     EFI_STATUS (*CreateEventEx)(unsigned int, unsigned int, const void *, void *, const int *, void **);
-} boot_services = {pool, install, create_event}, *gBS = &boot_services;
+    EFI_STATUS (*InstallMultipleProtocolInterfaces)(void **, const EFI_GUID *, ...);
+} boot_services = {pool, install, create_event, install_protocol}, *gBS = &boot_services;
 
 static void *read_dtb(const char *path, size_t *size) {
     FILE *file = fopen(path, "rb");
@@ -137,6 +158,11 @@ static EFI_STATUS ApplyPlatformFdtFixups(void **fdt) {
 /* SELECTOR */
 static void ApplyM6DevicePolicy (void **fdt) { (void)fdt; }
 /* REAL_FUNCTIONS */
+static const struct {
+    EFI_STATUS (*begin)(void);
+    EFI_STATUS (*end)(void);
+} mRecoveryFdtProtocol = {BeginRecoveryFdt, EndRecoveryFdt};
+/* INITIALIZE */
 
 static void expect_compatible(UINT32 mode, const char *expected) {
     compat_mode = mode;
@@ -171,4 +197,25 @@ int main(int argc, char **argv) {
     assert(FdtPlatformDxeInitialize(NULL, NULL) == EFI_SUCCESS);
     assert(published == NULL && mPlatformFdt == NULL);
     puts("Mainline/Vendor GUID selection, RAW FDT bounds, reclaim pool and table installation: PASS");
+    fail_install = 0;
+    is_m6 = 1;
+    table_mode = 0;
+    assert(FdtPlatformDxeInitialize(NULL, NULL) == EFI_SUCCESS && registered == 1);
+    assert(mRecoveryFdtProtocol.end() == EFI_NOT_STARTED);
+    assert(mRecoveryFdtProtocol.begin() == EFI_SUCCESS);
+    assert(mRecoveryFdtProtocol.begin() == EFI_ALREADY_STARTED);
+    assert(fdt_node_check_compatible(published, 0, "friendlyarm,nanopi-m6") == 0);
+    assert(mRecoveryFdtProtocol.end() == EFI_SUCCESS && published == NULL);
+    table_mode = CONFIG_TABLE_MODE_FDT;
+    compat_mode = FDT_COMPAT_MODE_VENDOR;
+    assert(FdtPlatformDxeInitialize(NULL, NULL) == EFI_SUCCESS);
+    void *previous = published;
+    assert(fdt_node_check_compatible(previous, 0, "friendlyelec,nanopi-m6") == 0);
+    fail_install = 1;
+    assert(mRecoveryFdtProtocol.begin() == EFI_LOAD_ERROR && published == previous && !mRecoveryFdt);
+    fail_install = 0;
+    assert(mRecoveryFdtProtocol.begin() == EFI_SUCCESS && published != previous);
+    assert(mRecoveryFdtProtocol.end() == EFI_SUCCESS && published == previous);
+    free(previous);
+    puts("Scoped Recovery Mainline publication, removal, and restoration to prior Vendor table: PASS");
 }

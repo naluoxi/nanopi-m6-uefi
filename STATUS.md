@@ -10,7 +10,9 @@
 | 2B | Waiting for recovery equipment | Physical HDMI, UART, USB keyboard and board BDS hotkeys, boot device enumeration and variable durability. |
 | 3A.1 | Accepted offline | Firmware CPU settings, RTC editing and embedded FDT policies. See the [platform report](phase3a/PLATFORM-SETTINGS.md). |
 | 3A.2 | Accepted offline | BMP Logo Manager, optional firmware-disk resource partition, boot splash and recovery to built-in logo. See the [Logo Manager report](phase3a/LOGO-MANAGER.md). |
-| 3A.3 | Offline review | [Embedded ARM64 iPXE](phase3a/IPXE.md), three preboot boot methods, DHCP/PXE discovery and ordinary EFI boot options. |
+| 3A.3 | Accepted offline | [Embedded ARM64 iPXE](phase3a/IPXE.md), three preboot boot methods, DHCP/PXE discovery and ordinary EFI boot options. |
+| 4A | Offline verified, awaiting acceptance | [System Recovery](recovery/docs/DESIGN.md) with Debian ARM64 Core/Desktop, dedicated eMMC candidate layout, Live ISO and iPXE. |
+| 4B | Waiting for hardware and authorization | [Board deployment and acceptance](recovery/docs/DEPLOY.md) with spare media and the production NVMe isolated. |
 
 ## Current reuse and verification
 
@@ -24,6 +26,7 @@
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. USB roles and Linux driver behavior await board checks. |
 | Boot Logo | Existing FriendlyElec HII image, Platform Logo, GOP, BootLogoLib and BootLogo2 | Validated user BMP import, storage, splash, fallback and UART management on virt. Physical firmware media, HDMI and OS handoff await board testing. |
 | iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. Native M6 GMAC1, physical link and firmware-borne boot remain hardware acceptance. |
-| Network TTY, Secure Boot and Recovery | Existing network, console and security foundations | Independent planned features. Recovery and updating precede any production storage hiding or Runtime MMC work. |
+| Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core boots without NVMe. Desktop starts on demand. See [the validation report](recovery/docs/VALIDATION.md) and the separate board acceptance plan. |
+| Network TTY and Secure Boot | Existing network, console and security foundations | Optional native TCP/Web TTY after Recovery. Reliable updating precedes production storage hiding and Runtime MMC. |
 
 Further source paths and prior evidence are in the [baseline matrix](phase0/ARCHITECTURE.md), [Setup architecture](phase2a/ARCHITECTURE.md) and [project roadmap](phase0/PROJECT.md).

@@ -34,8 +34,9 @@ def main():
         "SELECTOR": "const EFI_GUID *" + extract(platform, "PlatformGetDtbFileGuid"),
         "REAL_FUNCTIONS": "\n".join(
             "static EFI_STATUS" + extract(driver, name)
-            for name in ("FdtOpenIntoAlloc", "LoadPlatformFdt", "FdtPlatformDxeInitialize")
+            for name in ("FdtOpenIntoAlloc", "LoadPlatformFdt", "BeginRecoveryFdt", "EndRecoveryFdt")
         ),
+        "INITIALIZE": "static EFI_STATUS" + extract(driver, "FdtPlatformDxeInitialize"),
     }
     for token, implementation in sections.items():
         fixture = fixture.replace(f"/* {token} */", implementation)

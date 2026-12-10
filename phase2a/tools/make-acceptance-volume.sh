@@ -17,6 +17,8 @@ staging.mkdir(parents=True, exist_ok=True)
 names = ["NanoPiSetup", "NanoPiBootPicker", "Shell"]
 if (source / "NanoPiNetworkBoot.ffs").is_file():
     names += ["NanoPiNetworkBoot", "IpxeSnp"]
+if (source / "NanoPiRecoveryBoot.ffs").is_file():
+    names += ["NanoPiRecoveryBoot"]
 for name in names:
     file = bytearray((source / f"{name}.ffs").read_bytes())
     if file[23] != 0xf8:
@@ -28,6 +30,9 @@ raw="$(dirname "$destination")/raw-ffs"
 files=(-f "$raw/NanoPiSetup.ffs" -f "$raw/NanoPiBootPicker.ffs" -f "$raw/Shell.ffs")
 if test -f "$source_ffs/NanoPiNetworkBoot.ffs"; then
   files+=(-f "$raw/NanoPiNetworkBoot.ffs" -f "$raw/IpxeSnp.ffs")
+fi
+if test -f "$source_ffs/NanoPiRecoveryBoot.ffs"; then
+  files+=(-f "$raw/NanoPiRecoveryBoot.ffs")
 fi
 "$genfv" -b 4096 "${files[@]}" \
   -o "$destination" --FvNameGuid 53664986-bdb6-4f90-82f0-deb19b24a597

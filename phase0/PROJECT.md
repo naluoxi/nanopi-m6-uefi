@@ -16,7 +16,7 @@
 - CPU 核心簇支持节能、默认、性能与上限设置，区分固件频率、SCMI 与 Linux OPP。USB Host/Device、PCIe 参数、GPU/NPU 开关、温度可见性按真实驱动验证。RTC 支持 GetTime/SetTime，验证备用电源，评估校时与失效回退。
 - Logo 在 Setup 中从 U 盘选取、预览、导入、禁用或恢复。持久化使用独立受限资源区。网络控制台与本地、UART 控制台共享同一 TUI、操作和存储，浏览器负责终端显示和输入。依次评估 EDK2 网络 TCP TTY、外部 WebSocket 网关、原生 Web TTY、安全认证和会话管理。
 - eMMC 包含 Rockchip 引导组件、EDK2、Variable Store、设置、Logo、恢复系统和启动记录。NVMe 保持标准 GPT、ESP 及用户系统。TF 正常空置，承担开发和紧急恢复功能。
-- System Recovery 从 eMMC 独立启动，支持本地 TUI、Web Terminal 和 SSH。可检查网络与 SMART，安装 Debian ARM64，管理 NVMe、修复 EFI、更新固件、备份或恢复系统和配置，使用 Recovery Shell 并重启主系统。优先研究 SquashFS + tmpfs OverlayFS。其可用性应覆盖拔掉 NVMe，且正常安装路径独立成立。
+- [System Recovery](../recovery/docs/DESIGN.md) 使用独立 Debian ARM64 内核、initramfs 与 SquashFS + tmpfs OverlayFS，从 eMMC、标准 Live ISO 或 iPXE 启动。提供本地和 UART Shell、公钥 SSH、可选 XFCE、SMART、存储及 EFI 修复和备份恢复工具。拔掉 NVMe 仍能启动。正常系统安装继续走独立的原版 ISO 或 iPXE 路径。
 - 恢复策略使用持久化失败计数、成功标记、硬件 Watchdog、启动超时与 panic 重启。失败超过阈值进入 Recovery，可手动清除。设计时保留成功标记写入失败时的退出路径，避免重现旧 A/B 计数耗尽。
 - Runtime MMC 研究延后。关注 ExitBootServices、Runtime MMIO、VA 转换、时钟/复位/电源域/DMA、内存所有权、FTW 和掉电一致性，对比 Runtime MMC、OP-TEE、Standalone MM、RPMB。Development 中 Linux 可见固件介质并支持维护，Production 中固件持有控制器并提供标准 Runtime Services，Recovery 可重新开放。控制器所有权在启动前确定，DT 隐藏仅影响常规枚举。先验收独立恢复和更新，再考虑 Production 隐藏。
 - UEFI Secure Boot 负责 PK/KEK/db/dbx 和 EFI 签名策略，设置密码控制 UI 访问。SoC 的 OTP/eFuse 和硬件 Secure Boot 另属不可逆安全配置。固件更新从 U 盘和 Recovery 开始，验证身份、完整性及配置保留，评估 Golden Firmware、Capsule、FMP 和 fwupd。
@@ -33,11 +33,13 @@
 | 3A.1 | 固件 CPU 参数、RTC、嵌入式 FDT 的 USB/GPU/NPU 配置及离线验证 |
 | 3A.2 | [Logo Manager](../phase3a/LOGO-MANAGER.md) 和独立资源区 |
 | 3A.3 | [内嵌 iPXE](../phase3a/IPXE.md)、EDK2 原生栈开关、启动网络策略与隔离环境验收 |
-| 4 | 共享本地/UART/网络 TUI，TCP 与 Web TTY |
-| 5 | eMMC Recovery、独立恢复和固件更新 |
+| 4A | [独立 Recovery](../recovery/docs/DESIGN.md)、F11 启动、ARM64 Live ISO 与 iPXE |
+| 4B | 获得实机授权后按 [部署与验收](../recovery/docs/DEPLOY.md) 验证 eMMC 独立恢复 |
+| 5 | 独立固件和 Recovery 更新，评估可靠更新及回滚 |
 | 6 | Watchdog、成功标记和故障回退 |
 | 7 | Runtime MMC 与操作系统变量持久化 |
 | 8 | 生产介质隐藏、Secure Boot 和最终验收 |
+| 可选 | EDK2 原生 TCP / Web TTY。Recovery 优先使用标准 SSH |
 
 ## 现场验收前置条件
 

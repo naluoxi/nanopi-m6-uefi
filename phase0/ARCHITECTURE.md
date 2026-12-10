@@ -21,14 +21,14 @@
 | GOP/Logo | FriendlyElec `Drivers/LogoDxe`、`BootLogoLib`、SoC 显示驱动及 DSC 的 HDMI0 | [Phase 3A.2](../phase3a/LOGO-MANAGER.md) 复用文件浏览和 BootLogo 底层，实现 BMP 导入、预览与可选分区双槽存储。显示与介质耐久性待实机验证 |
 | TF/eMMC/USB/NVMe | `RkSdmmcDxe`、`DwMmcHcDxe`、`SdMmcPciHcDxe`、`SdDxe`/`EmmcDxe`、USB Bus / Xhci / Mass Storage、`SoC/Drivers/RK3588Dxe/PciExpress30.c`、NvmExpressDxe | 复用枚举，验证所有物理端口和 PCIe 拓扑；需单独验证 NVMe ESP 独立启动、原版 ISO USB 启动、eMMC 起机；扩展 USB 角色和 PCIe 参数需校验实际硬件 |
 | 有线网络/启动 | `NetworkPkg/Network.fdf.inc`、`NetworkStackConfigDxe`、`SoC/Drivers/GmacPlatformDxe`，M6 GMAC1 | 原生 PXE/HTTP 与 [Phase 3A.3 iPXE](../phase3a/IPXE.md) 共用 SNP。iPXE 已通过独立网络的 virt 案例，实机 GMAC、协商与流量待验收 |
-| 网络 TTY | `TerminalDxe`、Simple Text Input/Output、Serial I/O、NetworkPkg 是基础 | TCP 终端、WebSocket 网关或原生 Web TTY、授权会话均需新模块；与本地/串口共享设置、焦点与会话 |
+| 网络 TTY | `TerminalDxe`、Simple Text Input/Output、Serial I/O、NetworkPkg 是基础 | 原生 TCP/网页终端作为可选增强；Recovery 使用 Debian Shell 和 SSH |
 | 时钟/CPU/外设 | `SoC/Drivers/RK3588Dxe/CpuPerformance.c`、HII/VFR 及 PCD 已覆盖三个簇的预设与自定义值 | 验证固件 SCMI 设置和 Linux OPP 的生效边界；GPU/NPU 开关及实际速率/温度需按标准 binding、驱动和实机验证 |
 | RTC | `NanoPi-M6.dsc` 开启 `RK_RTC8563_ENABLE`，I2C6 地址 `0x51`、runtime 支持，`Rtc8563PlatformDxe`、RealTimeClockRuntimeDxe | 验证实物及备用电，测试 GetTime/SetTime、断电保时、失效回退；网络校时新增 |
 | OS 设备树 | `SoC/Drivers/FdtPlatformDxe/FdtPlatformDxe.c` 用 gFdtTableGuid 安装 FDT，处理 base/overlay 与 fixup；M6 的 `PlatformGetDtbFileGuid` 在 v1.1 仅返回 Vendor GUID | **Phase 1 首要差距**。集成原生 V1 Mainline DTB 并安全应用板级配置，区别 SPL DTB 与 OS FDT。实际主线验证版本从 Linux V1 提交和 ISO 驱动反推 |
 | ACPI | M6 `AcpiTables/AcpiTables.inf`、`SoC/Drivers/AcpiPlatformDxe` | 锁定 v1.1 中 GMAC0/1 源码不一致；还需核对 OS 选表规则和其余板级表。优先 FDT 做 Linux 验收 |
 | Variable Store | `RC/Drivers/RkFvbDxe`、VariableRuntimeDxe、FTW，使用 Rockchip boot-device tag 匹配介质。有 NOR 后端与 MMC/磁盘镜像路径 | MMC 用 DiskIo/BlockIo 识别/写回并依赖启动期的 ReadyToBoot、镜像通知和 Reset Notification。Runtime API/RAM 读写成功无法推出跨重启持久化。落实运行期控制器所有权、时钟、电源、DMA、VA 和掉电一致性，需要底层研究 |
 | Secure Boot | `SecureBootConfigDxe`、`SecureBootDefaultKeysDxe`、`SecurityStubDxe` 及上游 CI 的密钥参数 | 集成默认/自定义信任库、设置密码及恢复策略，分开测试签名与持久化。SoC OTP/eFuse 不在此范围 |
-| Shell、更新与恢复 | ShellPkg 自带 Shell、bcfg、文件和网络工具；README 有保留变量区的原始镜像更新指导。 `CapsuleRuntimeDxe` 打包但 DSC 选 `DxeCapsuleLibNull` | Shell 路径可复用，Capsule 入口的存在不足以支持 FMP/fwupd。需要更新权限、签名、断电恢复、Golden Firmware 和独立 Recovery |
+| Shell、更新与恢复 | ShellPkg 自带 Shell、bcfg、文件和网络工具；README 有保留变量区的原始镜像更新指导。 `CapsuleRuntimeDxe` 打包但 DSC 选 `DxeCapsuleLibNull` | Shell 路径可复用，Capsule 入口的存在不足以支持 FMP/fwupd。[Phase 4A](../recovery/docs/DESIGN.md) 复用 BDS 和 FDT，实现独立 Debian Recovery。更新权限、断电恢复及 Golden Firmware 留待后续 |
 | 自动恢复与存储隔离 | EDK2 Watchdog 接口及标准 BDS 可作为基础；未定位完整运作的 M6 恢复状态机 | 新增 eMMC Recovery、成功标记、失败计数、watchdog、清除和回退。先验收 Recovery 与更新，再研究 Production 隐藏 MMC 和 Runtime 所有权 |
 
 M6 v1.1 的默认兼容模式 PCD 为 Mainline，但板级 FDT 查找函数只处理 Vendor。即使 `devicetree/mainline/upstream` 含某代 SoC 支持，仍需实际有本板树并被 FV 收录和返回。现机 GRUB 显式提供 Debian 使用的 v7.4 来源 V1 DTB，加了 OTG 设置。这个启动事实无法覆盖未改 ISO 依赖的固件 FDT 路径。

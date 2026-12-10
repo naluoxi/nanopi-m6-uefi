@@ -26,6 +26,7 @@
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Protocol/FirmwareVolume2.h>
 #include <Protocol/LoadedImage.h>
+#include <Protocol/M6RecoveryFdt.h>
 #include <Protocol/SimpleFileSystem.h>
 #include <Protocol/SerialIo.h>
 
@@ -38,6 +39,8 @@ STATIC CONST EFI_GUID mSetupFile =
   { 0x4ba14f5a, 0x91c3, 0x492c, { 0x9b, 0xeb, 0xc5, 0xf7, 0x71, 0xbc, 0x2b, 0xad } };
 STATIC CONST EFI_GUID mPickerFile =
   { 0x9d18d358, 0x1882, 0x4c0c, { 0xb9, 0x60, 0xa5, 0x4e, 0x45, 0x13, 0x26, 0xde } };
+STATIC CONST EFI_GUID mRecoveryFile =
+  { 0x9786afad, 0xa2e8, 0x4179, { 0x8e, 0x21, 0x27, 0x92, 0x60, 0x5e, 0x4c, 0x37 } };
 STATIC EFI_GUID mFixture =
   { 0x3a6da507, 0x6cb3, 0x47fa, { 0x97, 0x3c, 0xc0, 0xf4, 0xe8, 0x45, 0x48, 0x9f } };
 STATIC EFI_GUID mRockchip =
@@ -63,6 +66,26 @@ Report (
     mSerial->Write (mSerial, &Size, Buffer);
   }
 }
+
+STATIC
+EFI_STATUS
+EFIAPI
+FixtureBeginRecovery (VOID)
+{
+  Report ("FIXTURE RECOVERY FDT STUB BEGIN\r\n");
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+FixtureEndRecovery (VOID)
+{
+  Report ("FIXTURE RECOVERY FDT STUB END\r\n");
+  return EFI_SUCCESS;
+}
+
+STATIC M6_RECOVERY_FDT_PROTOCOL mRecoveryFdt = { FixtureBeginRecovery, FixtureEndRecovery };
 
 STATIC
 EFI_STATUS
@@ -453,6 +476,9 @@ Launch (
     File.Header.SubType = MEDIA_PIWG_FW_FILE_DP;
     SetDevicePathNodeLength (&File.Header, sizeof (File));
     File.FvFileName = StrCmp (Name, L"\\PICKER.EFI") == 0 ? mPickerFile : mSetupFile;
+    if (StrCmp (Name, L"\\RECOVERY.EFI") == 0) {
+      File.FvFileName = mRecoveryFile;
+    }
     Path = AppendDevicePathNode (DevicePathFromHandle (mTestVolume), &File.Header);
   } else {
     Path = FileDevicePath (mDevice, Name);
@@ -505,6 +531,7 @@ FixtureEntry (
   UINTN Size;
   UINT8 Seeded;
   CHAR16 *App;
+  EFI_HANDLE RecoveryHandle = NULL;
 
   Status = gBS->HandleProtocol (ImageHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded);
   if (EFI_ERROR (Status)) {
@@ -552,6 +579,15 @@ FixtureEntry (
   }
 
   PrepareNetworkFixture ();
+  Status = gBS->InstallMultipleProtocolInterfaces (
+                  &RecoveryHandle,
+                  &gM6RecoveryFdtProtocolGuid,
+                  &mRecoveryFdt,
+                  NULL
+                  );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
   Seeded = 1;
   gRT->SetVariable (L"FixtureSession", &mFixture, EFI_VARIABLE_BOOTSERVICE_ACCESS,
                     sizeof (Seeded), &Seeded);
@@ -561,7 +597,7 @@ FixtureEntry (
   for (;;) {
     Launch (ImageHandle, App);
     ReportState ();
-    Report ("FIXTURE READY: Enter=Setup F12=Picker 5=80x50\r\n");
+    Report ("FIXTURE READY: Enter=Setup F12=Picker F11=Recovery 5=80x50\r\n");
     do {
       gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
       Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
@@ -573,6 +609,9 @@ FixtureEntry (
     }
 
     App = Key.ScanCode == SCAN_F12 ? L"\\PICKER.EFI" : L"\\SETUP.EFI";
+    if (Key.ScanCode == SCAN_F11) {
+      App = L"\\RECOVERY.EFI";
+    }
     if (Key.UnicodeChar == L'5') {
       SetRows (50);
     }

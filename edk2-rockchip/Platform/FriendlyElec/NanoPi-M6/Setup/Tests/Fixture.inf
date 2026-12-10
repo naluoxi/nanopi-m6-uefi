@@ -43,6 +43,7 @@
   gEdkiiBootLogo2ProtocolGuid
   gEfiFirmwareVolume2ProtocolGuid
   gEfiLoadedImageProtocolGuid
+  gM6RecoveryFdtProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
   gEfiSerialIoProtocolGuid
 
