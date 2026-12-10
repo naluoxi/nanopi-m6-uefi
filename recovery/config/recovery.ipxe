@@ -1,0 +1,5 @@
+#!ipxe
+# Serve this script with the matching three Recovery files in the same directory.
+kernel vmlinuz initrd=initrd.img boot=live fetch=${cwduri}/filesystem.squashfs nopersistence noresume fsck.mode=skip systemd.gpt_auto=no rd.systemd.gpt_auto=no console=tty0 console=ttyS2,1500000 console=ttyAMA0,115200 || exit
+initrd initrd.img || exit
+boot || exit

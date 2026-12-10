@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+printf '\nNanoPi System Recovery\n'
+printf 'Kernel  %s\n' "$(uname -r)"
+if [ -r /proc/device-tree/model ]; then
+    printf 'Model   '; tr -d '\000' </proc/device-tree/model; printf '\n'
+fi
+ip -brief address
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS
+printf '\nManual rescue: lsblk, smartctl, nvme, ddrescue, testdisk, cryptsetup\n'
+printf 'Disk repair: fsck, mount, chroot, efibootmgr, grub-install\n'
+printf 'SSH: ssh root@ADDRESS after provisioning an authorized public key\n'
+if command -v startxfce4 >/dev/null; then printf 'Desktop: startx /usr/bin/startxfce4\n'; fi
+printf 'Shutdown: systemctl poweroff or systemctl reboot\n\n'

@@ -1,0 +1,9 @@
+xinit
+xauth
+dbus-x11
+xserver-xorg
+xserver-xorg-input-libinput
+xfce4
+xfce4-terminal
+gparted
+libgl1-mesa-dri
