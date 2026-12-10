@@ -18,6 +18,7 @@
 
 [Sources]
   FdtPlatformDxe.c
+  M6DevicePolicy.c
 
 [Packages]
   EmbeddedPkg/EmbeddedPkg.dec
@@ -35,11 +36,13 @@
   MemoryAllocationLib
   RockchipPlatformLib
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   UefiDriverEntryPoint
   UefiLib
   FdtLib
 
 [Guids]
+  gM6SettingsGuid
   gFdtTableGuid
   gEfiEventReadyToBootGuid
   gEfiEventExitBootServicesGuid
@@ -49,6 +52,7 @@
   gEfiSimpleFileSystemProtocolGuid
 
 [Pcd]
+  gRockchipTokenSpaceGuid.PcdNanoPiSetupUi
   gRockchipTokenSpaceGuid.PcdDeviceTreeName
   gRK3588TokenSpaceGuid.PcdConfigTableMode
   gRK3588TokenSpaceGuid.PcdFdtCompatMode

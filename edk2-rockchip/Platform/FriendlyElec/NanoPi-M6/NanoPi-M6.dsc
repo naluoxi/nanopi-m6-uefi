@@ -78,6 +78,7 @@
   gRockchipTokenSpaceGuid.PcdRk860xRegulatorBuses|{ 0x0, 0x0 }
   gRockchipTokenSpaceGuid.PcdRk860xRegulatorTags|{ $(SCMI_CLK_CPUB01), $(SCMI_CLK_CPUB23) }
   gPcf8563RealTimeClockLibTokenSpaceGuid.PcdI2cSlaveAddress|0x51
+  gPcf8563RealTimeClockLibTokenSpaceGuid.PcdRecoverInvalidClock|FALSE
   gRockchipTokenSpaceGuid.PcdRtc8563Bus|0x6
 
   #

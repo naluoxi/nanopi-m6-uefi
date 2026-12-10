@@ -127,9 +127,15 @@ LibGetTime (
   Time->Nanosecond = 0;
 
   if ((DateTime.VL_seconds & PCF8563_CLOCK_INVALID) != 0) {
+    if (!FixedPcdGetBool (PcdRecoverInvalidClock)) {
+      return EFI_NOT_READY;
+    }
     DEBUG ((DEBUG_INFO, "%a: Invalid clock. Resetting to build time.\n", __func__));
     EpochToEfiTime (BUILD_EPOCH, Time);
-    LibSetTime (Time);
+    Status = LibSetTime (Time);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
   } else {
     Time->Second = BcdToDecimal8 (DateTime.VL_seconds & PCF8563_SECONDS_MASK);
     Time->Minute = BcdToDecimal8 (DateTime.Minutes & PCF8563_MINUTES_MASK);

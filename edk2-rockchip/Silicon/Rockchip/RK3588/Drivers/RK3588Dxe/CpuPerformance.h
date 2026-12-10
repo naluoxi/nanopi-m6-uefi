@@ -19,6 +19,7 @@
 // Don't declare these in the VFR file.
 //
 #ifndef VFR_FILE_INCLUDE
+VOID ApplyM6CpuPolicy (VOID);
 VOID
 EFIAPI
 ApplyCpuClockVariables (

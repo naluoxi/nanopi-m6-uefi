@@ -19,6 +19,8 @@
 #include <Library/MemoryAllocationLib.h>
 #include <Library/RockchipPlatformLib.h>
 #include <Library/UefiBootServicesTableLib.h>
+#include <Library/UefiRuntimeServicesTableLib.h>
+#include <M6Settings.h>
 #include <Library/UefiLib.h>
 #include <libfdt.h>
 
@@ -454,6 +456,47 @@ ApplyPlatformFdtFixups (
   FdtFixupVopDevices (*Fdt);
 
   return EFI_SUCCESS;
+}
+
+int M6PatchDeviceFdt (IN VOID *Fdt, IN UINT32 Policy);
+
+STATIC
+VOID
+ApplyM6DevicePolicy (
+  IN OUT VOID **Fdt
+  )
+{
+  EFI_STATUS Status;
+  UINT32 Policy;
+  UINTN Size = sizeof (Policy);
+  VOID *Edited;
+  int Result;
+
+  if (!FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    return;
+  }
+  Status = gRT->GetVariable (M6_DEVICE_POLICY_NAME, &gM6SettingsGuid, NULL, &Size, &Policy);
+  if (Status == EFI_NOT_FOUND || (!EFI_ERROR (Status) && Size == sizeof (Policy) && Policy == 0)) {
+    return;
+  }
+  if (EFI_ERROR (Status) || Size != sizeof (Policy)) {
+    DEBUG ((DEBUG_WARN, "Ignoring invalid M6 device policy: %r\n", Status));
+    return;
+  }
+
+  Status = FdtOpenIntoAlloc (Fdt, &Edited, fdt_totalsize (*Fdt));
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "Cannot allocate M6 FDT policy copy: %r\n", Status));
+    return;
+  }
+  Result = M6PatchDeviceFdt (Edited, Policy);
+  if (Result != 0) {
+    DEBUG ((DEBUG_WARN, "M6 device policy not applied: %a\n", fdt_strerror (Result)));
+    FreePool (Edited);
+    return;
+  }
+  FreePool (*Fdt);
+  *Fdt = Edited;
 }
 
 STATIC
@@ -1295,6 +1338,7 @@ FdtPlatformDxeInitialize (
     return Status;
   }
 
+  ApplyM6DevicePolicy (&mPlatformFdt);
   Status = gBS->InstallConfigurationTable (&gFdtTableGuid, mPlatformFdt);
   if (EFI_ERROR (Status)) {
     DEBUG ((

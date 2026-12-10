@@ -240,6 +240,9 @@ ApplyVariables (
   )
 {
   ApplyCpuClockVariables ();
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    ApplyM6CpuPolicy ();
+  }
   ApplyComboPhyVariables ();
   ApplyPcie30Variables ();
   ApplyConfigTableVariables ();

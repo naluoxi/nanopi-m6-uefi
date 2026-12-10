@@ -6,6 +6,8 @@
 *
 **/
 
+#include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/RK806.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -15,6 +17,7 @@
 #include <Protocol/ArmScmiClockProtocol.h>
 #include <Protocol/Rk860xRegulator.h>
 #include <VarStoreData.h>
+#include <M6Settings.h>
 
 #include "RK3588DxeFormSetGuid.h"
 #include "CpuPerformance.h"
@@ -91,7 +94,6 @@ ScmiSetClockRate (
                   (VOID **)&ClockProtocol
                   );
   if (EFI_ERROR (Status)) {
-    ASSERT_EFI_ERROR (Status);
     return Status;
   }
 
@@ -102,13 +104,11 @@ ScmiSetClockRate (
                             ClockName
                             );
   if (EFI_ERROR (Status)) {
-    ASSERT_EFI_ERROR (Status);
     return Status;
   }
 
   Status = ClockProtocol->RateGet (ClockProtocol, ClockId, &ClockRate);
   if (EFI_ERROR (Status)) {
-    ASSERT_EFI_ERROR (Status);
     return Status;
   }
 
@@ -124,19 +124,17 @@ ScmiSetClockRate (
                             ClockRate
                             );
   if (EFI_ERROR (Status)) {
-    ASSERT_EFI_ERROR (Status);
     return Status;
   }
 
   Status = ClockProtocol->RateGet (ClockProtocol, ClockId, &ClockRate);
   if (EFI_ERROR (Status)) {
-    ASSERT_EFI_ERROR (Status);
     return Status;
   }
 
   DEBUG ((DEBUG_INFO, "SCMI: %a: Current rate is %uHz\n", ClockName, ClockRate));
 
-  return EFI_SUCCESS;
+  return ClockRate == Hz ? EFI_SUCCESS : EFI_DEVICE_ERROR;
 }
 
 STATIC
@@ -157,11 +155,135 @@ ScmiGetClockRate (
                   (VOID **)&ClockProtocol
                   );
   if (EFI_ERROR (Status)) {
-    ASSERT_EFI_ERROR (Status);
     return Status;
   }
 
   return ClockProtocol->RateGet (ClockProtocol, ClockId, Hz);
+}
+
+STATIC M6_CLUSTER mM6Clusters[M6_CLUSTER_COUNT];
+STATIC BOOLEAN mM6ClockOverride[M6_CLUSTER_COUNT];
+
+STATIC
+UINT32
+M6ReadBigRail (
+  IN UINT32 ClockId
+  )
+{
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  RK860X_REGULATOR_PROTOCOL *Regulator;
+  UINT32 Microvolts = 0;
+
+  if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gRk860xRegulatorProtocolGuid,
+                                          NULL, &Count, &Handles))) {
+    for (UINTN Num = 0; Num < Count; Num++) {
+      if (!EFI_ERROR (gBS->HandleProtocol (Handles[Num], &gRk860xRegulatorProtocolGuid,
+                                           (VOID **)&Regulator)) && Regulator->Tag == ClockId) {
+        if (EFI_ERROR (Regulator->GetVoltage (Regulator, &Microvolts, FALSE))) {
+          Microvolts = 0;
+        }
+        break;
+      }
+    }
+    gBS->FreePool (Handles);
+  }
+  return Microvolts;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+M6ReadCluster (
+  IN UINTN Index,
+  OUT M6_CLUSTER *Info
+  )
+{
+  UINT32 ClockId;
+
+  if (Index >= M6_CLUSTER_COUNT || Info == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+  *Info = mM6Clusters[Index];
+  ClockId = mScmiOppTable[Index].ClockId;
+  Info->CurrentHz = 0;
+  ScmiGetClockRate (ClockId, &Info->CurrentHz);
+  if (Index != 0) {
+    Info->Microvolts = M6ReadBigRail (ClockId);
+  }
+  return EFI_SUCCESS;
+}
+
+VOID
+ApplyM6CpuPolicy (
+  VOID
+  )
+{
+  STATIC M6_CPU_INFO_PROTOCOL Protocol = { M6ReadCluster };
+  EFI_HANDLE Handle = NULL;
+  M6_CPU_POLICY Policy;
+  EFI_STATUS Status;
+  UINTN Size = sizeof (Policy);
+  UINT64 Baseline;
+  UINT64 Current;
+  UINT32 Target;
+  UINT32 Request;
+
+  Status = gRT->GetVariable (M6_CPU_POLICY_NAME, &gM6SettingsGuid, NULL, &Size, &Policy);
+  if (EFI_ERROR (Status) || Size != sizeof (Policy)) {
+    ZeroMem (&Policy, sizeof (Policy));
+  }
+
+  for (UINTN Index = 0; Index < M6_CLUSTER_COUNT; Index++) {
+    CONST SCMI_OPP_TABLE *Table = &mScmiOppTable[Index];
+    M6_CLUSTER *Cluster = &mM6Clusters[Index];
+
+    Cluster->ApplyStatus = ScmiGetClockRate (Table->ClockId, &Baseline);
+    if (EFI_ERROR (Cluster->ApplyStatus)) {
+      continue;
+    }
+
+    for (UINTN Opp = 0; Opp < Table->OppCount && Table->Opp[Opp].Hz <= Baseline; Opp++) {
+      Cluster->Rates[Cluster->Count++] = (UINT32)(Table->Opp[Opp].Hz / FREQ_1_MHZ);
+    }
+
+    Request = Policy.Mhz[Index];
+    if (Request == M6_CPU_DEFAULT) {
+      continue;
+    }
+    if (Cluster->Count == 0) {
+      Cluster->ApplyStatus = EFI_UNSUPPORTED;
+      continue;
+    }
+
+    Target = Request == M6_CPU_MINIMUM ? Cluster->Rates[0] :
+             Request == M6_CPU_MAXIMUM ? Cluster->Rates[Cluster->Count - 1] : Request;
+    UINTN Match;
+    for (Match = 0; Match < Cluster->Count && Target != Cluster->Rates[Match]; Match++) {
+    }
+    if (Match == Cluster->Count) {
+      Cluster->ApplyStatus = EFI_INVALID_PARAMETER;
+      continue;
+    }
+
+    // Cap only within the existing firmware clock/rail envelope. Hold the
+    // existing voltage on this cluster even if a later readback fails.
+    mM6ClockOverride[Index] = TRUE;
+    if (MultU64x32 (Target, FREQ_1_MHZ) == Baseline) {
+      continue;
+    }
+    Cluster->ApplyStatus = ScmiSetClockRate (Table->ClockId, MultU64x32 (Target, FREQ_1_MHZ));
+    if (EFI_ERROR (Cluster->ApplyStatus) &&
+        (EFI_ERROR (ScmiGetClockRate (Table->ClockId, &Current)) || Current != Baseline) &&
+        EFI_ERROR (ScmiSetClockRate (Table->ClockId, Baseline))) {
+      Cluster->ApplyStatus = EFI_ABORTED;
+    }
+  }
+
+  Status = gBS->InstallMultipleProtocolInterfaces (&Handle, &gM6CpuInfoProtocolGuid, &Protocol, NULL);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "Cannot publish M6 CPU status: %r\n", Status));
+  }
 }
 
 STATIC
@@ -371,6 +493,10 @@ ApplyCpuVoltageVariables (
   };
 
   for (Index = 0; Index < ARRAY_SIZE (CPUClusterVoltageMode); Index++) {
+    if (mM6ClockOverride[Index]) {
+      continue;
+    }
+
     ScmiOppTable = mScmiOppTable[Index];
 
     switch (CPUClusterVoltageMode[Index]) {

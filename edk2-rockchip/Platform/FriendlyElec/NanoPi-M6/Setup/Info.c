@@ -53,7 +53,7 @@ MainValues (
   UINT64 MemoryKiB;
   CONST CHAR16 *Build;
 
-  for (UINTN Index = 0; Index < 10; Index++) {
+  for (UINTN Index = 0; Index < MAIN_VALUE_COUNT; Index++) {
     StrCpyS (Values[Index], 100, L"Unknown");
   }
 
@@ -66,7 +66,9 @@ MainValues (
     UnicodeSPrint (Values[3], sizeof (Values[3]), L"%s", Build);
   }
 
-  StrCpyS (Values[4], 100, L"ARM64 / RK3588S");
+  VOID *Platform;
+  BOOLEAN M6 = !EFI_ERROR (gBS->LocateProtocol (&gM6CpuInfoProtocolGuid, NULL, &Platform));
+  StrCpyS (Values[4], 100, M6 ? L"ARM64 / RK3588S" : L"ARM64");
   Cores = 0;
   MemoryKiB = 0;
   Status = gBS->LocateProtocol (&gEfiSmbiosProtocolGuid, NULL, (VOID **)&Smbios);
@@ -122,14 +124,30 @@ MainValues (
     StrCpyS (Values[7], 100, L"Not published");
   }
 
-  Status = gRT->GetTime (&Time, NULL);
-  if (!EFI_ERROR (Status)) {
-    UnicodeSPrint (Values[8], sizeof (Values[8]), L"%04u-%02u-%02u %02u:%02u:%02u",
-                   Time.Year, Time.Month, Time.Day, Time.Hour, Time.Minute, Time.Second);
-    StrCpyS (Values[9], 100, L"EFI GetTime available");
-  } else {
-    UnicodeSPrint (Values[9], sizeof (Values[9]), L"%r", Status);
+  BOOLEAN BoardRtc = !EFI_ERROR (gBS->LocateProtocol (&gPcf8563RealTimeClockLibI2cMasterProtocolGuid,
+                                                       NULL, &Platform));
+  Status = ReadSetupTime (&Time);
+  if ((Setup->RtcEdits & RTC_EDIT_DATE) != 0) {
+    UnicodeSPrint (Values[8], sizeof (Values[8]), L"%04u-%02u-%02u *",
+                   Setup->RtcPending.Year, Setup->RtcPending.Month, Setup->RtcPending.Day);
+  } else if (!EFI_ERROR (Status)) {
+    UnicodeSPrint (Values[8], sizeof (Values[8]), L"%04u-%02u-%02u", Time.Year, Time.Month, Time.Day);
   }
 
-  (VOID)Setup;
+  if ((Setup->RtcEdits & RTC_EDIT_TIME) != 0) {
+    UnicodeSPrint (Values[9], sizeof (Values[9]), L"%02u:%02u:%02u *",
+                   Setup->RtcPending.Hour, Setup->RtcPending.Minute, Setup->RtcPending.Second);
+  } else if (!EFI_ERROR (Status)) {
+    UnicodeSPrint (Values[9], sizeof (Values[9]), L"%02u:%02u:%02u", Time.Hour, Time.Minute, Time.Second);
+  }
+  if (EFI_ERROR (Status)) {
+    if (Status == EFI_NOT_READY) {
+      StrCpyS (Values[10], 100, L"Invalid time; set both fields");
+    } else {
+      UnicodeSPrint (Values[10], sizeof (Values[10]), L"%r", Status);
+    }
+  } else {
+    StrCpyS (Values[10], 100, L"EFI time readable");
+  }
+  StrCpyS (Values[11], 100, BoardRtc ? L"HYM8563, I2C6 / 0x51" : L"Platform EFI time service");
 }

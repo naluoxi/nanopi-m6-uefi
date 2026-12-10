@@ -7,6 +7,7 @@
 #define NANOPI_SETUP_H_
 
 #include <Uefi.h>
+#include <M6Settings.h>
 #include <Guid/GlobalVariable.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -21,7 +22,9 @@
 
 #define SETUP_ATTR  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS)
 #define SETUP_NAME  L"NanoPi M6 UEFI Setup Utility"
-#define ARRAY_ROWS  16
+#define MAIN_VALUE_COUNT 12
+#define RTC_EDIT_DATE BIT0
+#define RTC_EDIT_TIME BIT1
 
 typedef struct {
   UINTN                              Columns;
@@ -37,6 +40,8 @@ typedef enum {
   SettingTable,
   SettingOrder,
   SettingNext,
+  SettingCpu,
+  SettingDevices,
   SettingCount
 } SETTING_ID;
 
@@ -53,6 +58,8 @@ typedef struct {
 typedef struct {
   SETUP_CONSOLE Console;
   SETTING       Settings[SettingCount];
+  EFI_TIME      RtcPending;
+  UINT8         RtcEdits;
   BOOLEAN       Exit;
   BOOLEAN       MustResetForBootNext;
 } SETUP;
@@ -103,6 +110,14 @@ VOID FreeBootMedia (IN BOOT_MEDIA *Media OPTIONAL, IN UINTN Count);
 VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);
 VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST CHAR16 *Label, IN BOOLEAN Create);
 VOID StartShell (IN OUT SETUP *Setup);
+EFI_STATUS ReadSetupTime (OUT EFI_TIME *Time);
+VOID EditSetupTime (IN OUT SETUP *Setup, IN BOOLEAN Date);
+EFI_STATUS SaveSetupTime (IN OUT SETUP *Setup);
+VOID CpuInventory (IN OUT SETUP *Setup);
+VOID CpuSelect (IN OUT SETUP *Setup, IN UINTN Cluster);
+VOID FormatCpuSetting (IN SETUP *Setup, IN UINTN Cluster, OUT CHAR16 *Value);
+VOID DeviceSelect (IN OUT SETUP *Setup, IN UINT32 Feature);
+VOID FormatDeviceSetting (IN SETUP *Setup, IN UINT32 Feature, OUT CHAR16 *Value);
 VOID MainValues (IN SETUP *Setup, OUT CHAR16 Values[][100]);
 CONST CHAR16 *FdtLabel (IN UINT32 Mode);
 CONST CHAR16 *TableLabel (IN UINT32 Mode);

@@ -8,6 +8,10 @@
 typedef enum {
   NoAction,
   Storage,
+  SystemDate, SystemTime,
+  CpuPage, UsbPage, OnboardPage, PciePage,
+  CpuLittle, CpuBig01, CpuBig23, CpuProfile, CpuDetails,
+  UsbRole, GpuPolicy, NpuPolicy, PcieDetails,
   FdtMode,
   TableMode,
   BootOrder,
@@ -46,14 +50,41 @@ STATIC CONST ROW mMain[] = {
   { L"CPU cores", NoAction, L"Core counts reported by SMBIOS." },
   { L"Installed memory", NoAction, L"Capacity reported by SMBIOS memory devices." },
   { L"Device tree", NoAction, L"Publication state for the currently running firmware." },
-  { L"System date and time", NoAction, L"Current value from EFI GetTime." },
-  { L"RTC status", NoAction, L"EFI time service status. Battery condition is unknown." },
+  { L"System Date", SystemDate, L"Edit YYYY-MM-DD. Saved to the RTC only on Save Changes." },
+  { L"System Time", SystemTime, L"Edit HH:MM:SS in 24-hour time. Saved to the RTC only on Save Changes." },
+  { L"RTC status", NoAction, L"EFI time service status. Battery and power-off retention are unverified." },
+  { L"RTC source", NoAction, L"M6 RTC bus identification if supplied by platform firmware." },
   { L"Detected storage devices", Storage, L"Enumerate present whole devices through Block I/O." },
 };
 
 STATIC CONST ROW mAdvanced[] = {
   { L"Device tree compatibility", FdtMode, L"Choose the embedded Mainline or Vendor tree. Applies on the next restart." },
   { L"OS configuration tables", TableMode, L"Choose FDT, ACPI, or both. Applies on the next restart." },
+  { L"CPU Configuration", CpuPage, L"Firmware clock configuration and readback. Linux owns runtime CPUFreq." },
+  { L"USB Configuration", UsbPage, L"Configure the OS FDT USB dual-role controller." },
+  { L"Onboard Devices", OnboardPage, L"Control GPU and NPU visibility in the embedded OS FDT." },
+  { L"PCIe Configuration", PciePage, L"Inspect fixed board wiring and firmware support." },
+};
+
+STATIC CONST ROW mCpu[] = {
+  { L"CPU Information", CpuDetails, L"View cluster topology, live SCMI frequencies, available rates and regulator readings." },
+  { L"CPU Profile", CpuProfile, L"Apply a preset to all clusters at next restart. Firmware only; Linux manages CPUFreq." },
+  { L"Cortex-A55 (CPUL)", CpuLittle, L"Select a supported firmware cap for the little cluster. Applies next restart." },
+  { L"Cortex-A76 (CPUB01)", CpuBig01, L"Select a supported firmware cap for the first big cluster. Applies next restart." },
+  { L"Cortex-A76 (CPUB23)", CpuBig23, L"Select a supported firmware cap for the second big cluster. Applies next restart." },
+};
+
+STATIC CONST ROW mUsb[] = {
+  { L"Dual-role controller", UsbRole, L"Tree default, Host, or OTG for Linux. Applies on the next restart to the embedded FDT. UEFI and ACPI unchanged." },
+};
+
+STATIC CONST ROW mOnboard[] = {
+  { L"GPU in OS FDT", GpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
+  { L"NPU in OS FDT", NpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
+};
+
+STATIC CONST ROW mPcie[] = {
+  { L"Board wiring", PcieDetails, L"M6 V1 lane assignments are fixed by the platform DSC and board routing." },
 };
 
 STATIC CONST ROW mSecurity[] = {
@@ -78,7 +109,7 @@ STATIC CONST ROW mExit[] = {
   { L"Discard Changes and Exit", DiscardExit, L"Drop pending edits and continue booting." },
   { L"Save Changes", Save, L"Write pending values and remain in Setup." },
   { L"Discard Changes", Discard, L"Reload saved values and remain in Setup." },
-  { L"Load Setup Defaults", Defaults, L"Stage standard timeout, Mainline FDT and FDT-only. Keep boot entries and keys." },
+  { L"Load Setup Defaults", Defaults, L"Stage defaults for boot timeout, device tree and platform policy. Keep boot entries, RTC and keys." },
   { L"Reset System", Reset, L"Restart the system after confirmation." },
 };
 
@@ -90,6 +121,13 @@ STATIC CONST PAGE mPages[] = {
   PAGE_ENTRY (L"Boot", mBoot),
   PAGE_ENTRY (L"Tools", mTools),
   PAGE_ENTRY (L"Exit", mExit)
+};
+
+STATIC CONST PAGE mAdvancedPages[] = {
+  PAGE_ENTRY (L"CPU Configuration", mCpu),
+  PAGE_ENTRY (L"USB Configuration", mUsb),
+  PAGE_ENTRY (L"Onboard Devices", mOnboard),
+  PAGE_ENTRY (L"PCIe Configuration", mPcie)
 };
 
 CONST CHAR16 *
@@ -127,6 +165,19 @@ RowValue (
 
   *Value = 0;
   switch (Action) {
+    case CpuLittle:
+    case CpuBig01:
+    case CpuBig23:
+    case CpuProfile:
+      FormatCpuSetting (Setup, Action - CpuLittle, Value);
+      break;
+    case UsbRole:
+      FormatDeviceSetting (Setup, M6_USB_HOST | M6_USB_OTG, Value);
+      break;
+    case GpuPolicy:
+    case NpuPolicy:
+      FormatDeviceSetting (Setup, Action == GpuPolicy ? M6_GPU_DISABLED : M6_NPU_DISABLED, Value);
+      break;
     case Timeout:
       UnicodeSPrint (Value, 100 * sizeof (CHAR16), L"%u", SettingNumber (Setup, SettingTimeout));
       break;
@@ -223,6 +274,29 @@ RunAction (
   BOOLEAN ReplacesNext;
 
   switch (Action) {
+    case SystemDate:
+    case SystemTime:
+      EditSetupTime (Setup, Action == SystemDate);
+      break;
+    case CpuDetails:
+      CpuInventory (Setup);
+      break;
+    case CpuLittle:
+    case CpuBig01:
+    case CpuBig23:
+    case CpuProfile:
+      CpuSelect (Setup, Action - CpuLittle);
+      break;
+    case UsbRole:
+      DeviceSelect (Setup, M6_USB_HOST | M6_USB_OTG);
+      break;
+    case GpuPolicy:
+    case NpuPolicy:
+      DeviceSelect (Setup, Action == GpuPolicy ? M6_GPU_DISABLED : M6_NPU_DISABLED);
+      break;
+    case PcieDetails:
+      Message (Console, L"PCIe board wiring", L"M6 V1 firmware target: M-key NVMe and E-key PCIe. The Combo PHY lanes are board-defined.");
+      break;
     case Storage:
       ShowStorage (Setup);
       break;
@@ -247,7 +321,7 @@ RunAction (
       break;
     case Save:
     case SaveExit:
-      if (SettingsChanged (Setup) && !Confirm (Console, L"Save Changes", L"Commit pending changes to UEFI variables?")) {
+      if (SettingsChanged (Setup) && !Confirm (Console, L"Save Changes", L"Commit pending settings, including any edited RTC date or time?")) {
         break;
       }
 
@@ -257,8 +331,11 @@ RunAction (
         Setup->MustResetForBootNext |= ReplacesNext;
       }
 
-      if (EFI_ERROR (Status)) {
-        StatusMessage (Console, L"Could not save - reload settings if NVRAM changed", Status);
+      if (Status == EFI_ABORTED) {
+        Message (Console, L"Save verification failed",
+                 L"The RTC or variable state may have changed. Check current values before retrying.");
+      } else if (EFI_ERROR (Status)) {
+        StatusMessage (Console, L"Could not save settings", Status);
       } else if (Action == SaveExit) {
         LeaveSetup (Setup);
       } else {
@@ -281,7 +358,7 @@ RunAction (
 
       break;
     case Defaults:
-      if (Confirm (Console, L"Load Setup Defaults", L"Stage defaults for timeout and device tree settings?")) {
+      if (Confirm (Console, L"Load Setup Defaults", L"Stage defaults for timeout, device tree and platform settings?")) {
         Status = SettingsDefaults (Setup);
         if (EFI_ERROR (Status)) {
           StatusMessage (Console, L"Could not stage defaults", Status);
@@ -305,11 +382,11 @@ VOID
 DrawPage (
   IN SETUP *Setup,
   IN UINTN Tab,
-  IN UINTN Row
+  IN UINTN Row,
+  IN CONST PAGE *Page
   )
 {
   SETUP_CONSOLE *Console = &Setup->Console;
-  CONST PAGE *Page = &mPages[Tab];
   BOOLEAN Split = Console->Columns >= 72;
   UINTN Divider = Console->Columns - MAX (24, Console->Columns / 3) - 1;
   UINTN Width = Split ? Divider - 3 : Console->Columns - 4;
@@ -323,7 +400,7 @@ DrawPage (
   UINTN First;
   UINTN Length;
   UINTN ScreenRow;
-  CHAR16 Main[10][100];
+  CHAR16 Main[MAIN_VALUE_COUNT][100];
   CHAR16 Value[100];
   CHAR16 Label[64];
   UINTN Attr;
@@ -356,6 +433,10 @@ DrawPage (
 
   DrawLine (Console, HelpRow - 2 + (Split ? 0 : 1), HelpCol, Console->Columns - HelpCol - 2,
             EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), L"Item Help");
+
+  if (Page != &mPages[Tab]) {
+    DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Page->Title);
+  }
 
   if (Tab == 0) {
     MainValues (Setup, Main);
@@ -403,6 +484,10 @@ RunSetup (
   INT32 Attribute;
   BOOLEAN Cursor;
   ACTION Action;
+  CONST PAGE *Subpage = NULL;
+  CONST PAGE *Page;
+  UINTN Subrow = 0;
+  UINTN *Row;
 
   ZeroMem (&Setup, sizeof (Setup));
   Status = ConsoleOpen (&Setup.Console);
@@ -423,15 +508,20 @@ RunSetup (
   }
 
   while (!PickerOnly && !Setup.Exit) {
-    DrawPage (&Setup, Tab, Rows[Tab]);
+    Page = Subpage != NULL ? Subpage : &mPages[Tab];
+    Row = Subpage != NULL ? &Subrow : &Rows[Tab];
+    DrawPage (&Setup, Tab, *Row, Page);
     Key = ReadKey (&Setup.Console);
-    Action = mPages[Tab].Rows[Rows[Tab]].Action;
+    Action = Page->Rows[*Row].Action;
     if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      if (Tab == 0 && Action == NoAction) {
-        CHAR16 Values[10][100];
+      if (Action >= CpuPage && Action <= PciePage) {
+        Subpage = &mAdvancedPages[Action - CpuPage];
+        Subrow = 0;
+      } else if (Tab == 0 && Action == NoAction) {
+        CHAR16 Values[MAIN_VALUE_COUNT][100];
 
         MainValues (&Setup, Values);
-        Message (&Setup.Console, mPages[Tab].Rows[Rows[Tab]].Label, Values[Rows[Tab]]);
+        Message (&Setup.Console, Page->Rows[*Row].Label, Values[*Row]);
       } else {
         RunAction (&Setup, Action);
       }
@@ -441,19 +531,21 @@ RunSetup (
 
     switch (Key.ScanCode) {
       case SCAN_LEFT:
+        Subpage = NULL;
         Tab = (Tab + ARRAY_SIZE (mPages) - 1) % ARRAY_SIZE (mPages);
         break;
       case SCAN_RIGHT:
+        Subpage = NULL;
         Tab = (Tab + 1) % ARRAY_SIZE (mPages);
         break;
       case SCAN_UP:
-        if (Rows[Tab] != 0) {
-          Rows[Tab]--;
+        if (*Row != 0) {
+          (*Row)--;
         }
         break;
       case SCAN_DOWN:
-        if (Rows[Tab] + 1 < mPages[Tab].Count) {
-          Rows[Tab]++;
+        if (*Row + 1 < Page->Count) {
+          (*Row)++;
         }
         break;
       case SCAN_F1:
@@ -474,7 +566,11 @@ RunSetup (
         RunAction (&Setup, SaveExit);
         break;
       case SCAN_ESC:
-        RunAction (&Setup, DiscardExit);
+        if (Subpage != NULL) {
+          Subpage = NULL;
+        } else {
+          RunAction (&Setup, DiscardExit);
+        }
         break;
       default:
         break;

@@ -30,7 +30,8 @@
 | 1B | 备用 TF 对照、原版安装器的 USB → 独立 NVMe → 官方内核更新事实验收 |
 | 2A | 文本 Setup、DEL/F12、启动项管理、配置提交与默认恢复，使用 Mac QEMU/HVF 离线验收 |
 | 2B | 备用 TF 验收 M6 HDMI、UART、物理 USB 键盘、启动快捷键和变量写入 |
-| 3 | Logo、CPU 与外设开关、RTC、iPXE 和 Shell |
+| 3A.1 | 固件 CPU 参数、RTC、嵌入式 FDT 的 USB/GPU/NPU 配置及离线验证 |
+| 3A.2 / 3A.3 | Logo Manager 与 iPXE，分别验收 |
 | 4 | 共享本地/UART/网络 TUI，TCP 与 Web TTY |
 | 5 | eMMC Recovery、独立恢复和固件更新 |
 | 6 | Watchdog、成功标记和故障回退 |
@@ -49,6 +50,8 @@ Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板�
 
 Phase 2A 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/RESULTS.md)。Phase 1B 和 2B 等物理设备及明确授权。Phase 3A 离线工作优先确认现有 CPU 设置的可复用接口和 RTC 状态，分别定义读回证据；Shell 已接入 Setup，仍需板上验证，Logo 导入和 iPXE 各自保持独立入口。
 
-Phase 2A.1 收口工作见 [界面、介质重扫和 Shell 验收](../phase2a/POLISH.md)。先等待该里程碑验收，再决定 Phase 3A 的启动时间。
+Phase 2A.1 收口工作见 [界面、介质重扫和 Shell 验收](../phase2a/POLISH.md)。Phase 3A.1 已获准开展，后续 Logo 和 iPXE 分期处理。
 
 当前阶段状态及待验收项目见 [开发进度](../STATUS.md)。
+
+[Phase 3A.1 平台架构](../phase3a/PLATFORM-SETTINGS.md)区分固件 SCMI 频率、OS FDT 和 Linux CPUFreq，记录时钟与设备策略的生效时机、校验和失败回退。

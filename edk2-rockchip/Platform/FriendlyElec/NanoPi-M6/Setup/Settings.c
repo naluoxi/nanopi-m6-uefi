@@ -9,7 +9,7 @@
 STATIC CONST EFI_GUID mRockchipSetupGuid =
   { 0x10f41c33, 0xa468, 0x42cd, { 0x85, 0xee, 0x70, 0x43, 0x21, 0x3f, 0x73, 0xa3 } };
 
-STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext" };
+STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME };
 
 STATIC
 VOID
@@ -57,10 +57,12 @@ SettingsOpen (
   for (Index = 0; Index < SettingCount; Index++) {
     Item = &Setup->Settings[Index];
     Item->Name = mNames[Index];
-    Item->Guid = (Index == SettingFdt || Index == SettingTable) ? &mRockchipSetupGuid : &gEfiGlobalVariableGuid;
+    Item->Guid = Index >= SettingCpu ? &gM6SettingsGuid :
+                 (Index == SettingFdt || Index == SettingTable) ? &mRockchipSetupGuid : &gEfiGlobalVariableGuid;
     Status = GetVariable3 (Item->Name, Item->Guid, &Item->Original, &Item->Size, &Item->Attributes);
     if (Status == EFI_NOT_FOUND) {
-      Item->Attributes = SETUP_ATTR;
+      Item->Attributes = Index >= SettingCpu ?
+                         EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS : SETUP_ATTR;
     } else if (EFI_ERROR (Status)) {
       SettingsClose (Setup);
       return Status;
@@ -103,6 +105,10 @@ SettingNumber (
     return Item->PendingSize == sizeof (UINT32) ? ReadUnaligned32 (Item->Pending) : 2;
   }
 
+  if (Id == SettingDevices) {
+    return Item->PendingSize == sizeof (UINT32) ? ReadUnaligned32 (Item->Pending) : 0;
+  }
+
   return Item->PendingSize == sizeof (UINT16) ? ReadUnaligned16 (Item->Pending) :
          (Id == SettingTimeout ? 5 : MAX_UINT32);
 }
@@ -129,7 +135,7 @@ SettingsChanged (
     }
   }
 
-  return FALSE;
+  return Setup->RtcEdits != 0;
 }
 
 STATIC
@@ -149,6 +155,28 @@ WriteSetting (
   return Size == 0 && Status == EFI_NOT_FOUND ? EFI_SUCCESS : Status;
 }
 
+STATIC
+BOOLEAN
+MatchesVariable (
+  IN CONST SETTING *Item,
+  IN BOOLEAN Pending
+  )
+{
+  VOID *Value = NULL;
+  UINTN Size = 0;
+  UINT32 Attributes;
+  UINTN Expected = Pending ? Item->PendingSize : Item->Size;
+  EFI_STATUS Status;
+  BOOLEAN Matches;
+
+  Status = GetVariable3 (Item->Name, Item->Guid, &Value, &Size, &Attributes);
+  Matches = Expected == 0 ? Status == EFI_NOT_FOUND :
+            (!EFI_ERROR (Status) && Size == Expected && Attributes == Item->Attributes &&
+             CompareMem (Value, Pending ? Item->Pending : Item->Original, Size) == 0);
+  Release (Value);
+  return Matches;
+}
+
 EFI_STATUS
 SettingsSave (
   IN OUT SETUP *Setup
@@ -160,9 +188,6 @@ SettingsSave (
   BOOLEAN Written[SettingCount] = { FALSE };
   VOID *Snapshots[SettingCount] = { NULL };
   BOOLEAN Dirty[SettingCount];
-  VOID *Current;
-  UINTN Size;
-  UINT32 Attributes;
   SETTING *Item;
 
   for (Index = 0; Index < SettingCount; Index++) {
@@ -173,19 +198,11 @@ SettingsSave (
     }
 
     // Returning EFI applications or another config interface may have changed NVRAM.
-    Current = NULL;
-    Size = 0;
-    Status = GetVariable3 (Item->Name, Item->Guid, &Current, &Size, &Attributes);
-    if ((EFI_ERROR (Status) && Status != EFI_NOT_FOUND) ||
-        (Size != Item->Size) ||
-        (Size != 0 && (Attributes != Item->Attributes ||
-                       CompareMem (Current, Item->Original, Size) != 0))) {
-      Release (Current);
+    if (!MatchesVariable (Item, FALSE)) {
       Status = EFI_MEDIA_CHANGED;
       goto Exit;
     }
 
-    Release (Current);
     if (Item->PendingSize != 0) {
       Snapshots[Index] = AllocateCopyPool (Item->PendingSize, Item->Pending);
       if (Snapshots[Index] == NULL) {
@@ -203,18 +220,18 @@ SettingsSave (
 
     Status = WriteSetting (&Setup->Settings[Index], FALSE);
     if (EFI_ERROR (Status)) {
-      // The UEFI variable service is atomic per variable, not across variables.
-      for (Previous = Index; Previous > 0; Previous--) {
-        if (Written[Previous - 1] &&
-            EFI_ERROR (WriteSetting (&Setup->Settings[Previous - 1], TRUE))) {
-          Status = EFI_ABORTED;
-        }
-      }
-
-      goto Exit;
+      goto Rollback;
     }
-
     Written[Index] = TRUE;
+    if (!MatchesVariable (&Setup->Settings[Index], TRUE)) {
+      Status = EFI_DEVICE_ERROR;
+      goto Rollback;
+    }
+  }
+
+  Status = SaveSetupTime (Setup);
+  if (EFI_ERROR (Status)) {
+    goto Rollback;
   }
 
   for (Index = 0; Index < SettingCount; Index++) {
@@ -224,6 +241,18 @@ SettingsSave (
       Item->Original = Snapshots[Index];
       Item->Size = Item->PendingSize;
       Snapshots[Index] = NULL;
+    }
+  }
+
+  goto Exit;
+
+Rollback:
+  // The RTC is not a variable. A failed SetTime/readback can leave its state uncertain.
+  for (Previous = SettingCount; Previous > 0; Previous--) {
+    if (Written[Previous - 1] &&
+        (EFI_ERROR (WriteSetting (&Setup->Settings[Previous - 1], TRUE)) ||
+         !MatchesVariable (&Setup->Settings[Previous - 1], FALSE))) {
+      Status = EFI_ABORTED;
     }
   }
 
@@ -247,6 +276,7 @@ SettingsDiscard (
   if (!EFI_ERROR (Status)) {
     SettingsClose (Setup);
     CopyMem (Setup->Settings, Fresh.Settings, sizeof (Setup->Settings));
+    Setup->RtcEdits = 0;
   }
 
   return Status;
@@ -282,5 +312,8 @@ SettingsDefaults (
     Item->PendingSize = Index == 0 ? sizeof (Timeout) : sizeof (Mainline);
   }
 
+  PendingSet (&Setup->Settings[SettingCpu], 0, NULL);
+  PendingSet (&Setup->Settings[SettingDevices], 0, NULL);
+  Setup->RtcEdits = 0;
   return EFI_SUCCESS;
 }

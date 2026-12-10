@@ -135,6 +135,7 @@ static EFI_STATUS ApplyPlatformFdtFixups(void **fdt) {
 }
 
 /* SELECTOR */
+static void ApplyM6DevicePolicy (void **fdt) { (void)fdt; }
 /* REAL_FUNCTIONS */
 
 static void expect_compatible(UINT32 mode, const char *expected) {

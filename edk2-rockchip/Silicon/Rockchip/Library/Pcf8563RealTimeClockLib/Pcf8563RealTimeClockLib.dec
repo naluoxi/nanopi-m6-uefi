@@ -21,6 +21,7 @@
 
 [PcdsFixedAtBuild]
   gPcf8563RealTimeClockLibTokenSpaceGuid.PcdI2cSlaveAddress|0x51|UINT8|0x00000001
+  gPcf8563RealTimeClockLibTokenSpaceGuid.PcdRecoverInvalidClock|TRUE|BOOLEAN|0x00000003
 
   # preferred/max I2C bus frequency in Hz for the PCF8563
   gPcf8563RealTimeClockLibTokenSpaceGuid.PcdI2cBusFrequency|400000|UINT32|0x00000002

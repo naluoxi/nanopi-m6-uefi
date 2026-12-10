@@ -19,12 +19,16 @@
   Boot.c
   Files.c
   Info.c
+  Rtc.c
+  PlatformSettings.c
 
 [Packages]
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   ShellPkg/ShellPkg.dec
   EmbeddedPkg/EmbeddedPkg.dec
+  Silicon/Rockchip/RockchipPkg.dec
+  Silicon/Rockchip/Library/Pcf8563RealTimeClockLib/Pcf8563RealTimeClockLib.dec
 
 [LibraryClasses]
   BaseLib
@@ -43,6 +47,7 @@
   UefiRuntimeServicesTableLib
 
 [Guids]
+  gM6SettingsGuid
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid
   gEfiFileSystemInfoGuid
@@ -50,6 +55,8 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gM6CpuInfoProtocolGuid
+  gPcf8563RealTimeClockLibI2cMasterProtocolGuid
   gEfiBlockIoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
   gEfiSimpleTextInputExProtocolGuid
