@@ -27,5 +27,7 @@
   }
 !endif
 
+  INF $(PLATFORM_DIRECTORY)/Setup/RecoveryBoot.inf
+
   # Splash screen logo
   INF $(VENDOR_DIRECTORY)/Drivers/LogoDxe/LogoDxe.inf

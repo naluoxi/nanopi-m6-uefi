@@ -72,7 +72,9 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdBootDiscoveryPolicy
 
 [Guids]
+  gEfiGlobalVariableGuid
   gM6NetworkBootGuid
+  gM6RecoveryBootGuid
   gBootDiscoveryPolicyMgrFormsetGuid
   gEdkiiNonDiscoverableEhciDeviceGuid
   gEdkiiNonDiscoverableUhciDeviceGuid

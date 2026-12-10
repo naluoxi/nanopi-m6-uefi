@@ -9,6 +9,7 @@
  **/
 
 #include <Protocol/LoadedImage.h>
+#include <Protocol/M6RecoveryFdt.h>
 #include <Protocol/SimpleFileSystem.h>
 
 #include <Library/BaseLib.h>
@@ -39,6 +40,8 @@
 #define MAX_PATH_LENGTH  512
 
 STATIC  VOID  *mPlatformFdt;
+STATIC  VOID  *mRecoveryFdt;
+STATIC  VOID  *mPreviousFdt;
 STATIC  VOID  *mLoadedImageEventRegistration;
 
 STATIC
@@ -1162,6 +1165,9 @@ NotifyLoadedImage (
       break;
     }
 
+    if (mRecoveryFdt != NULL) {
+      continue;
+    }
     Status = FdtPlatformProcessLoadedImage (LoadedImage);
     if (EFI_ERROR (Status)) {
       continue;
@@ -1285,6 +1291,61 @@ LoadPlatformFdt (
   return EFI_SUCCESS;
 }
 
+STATIC
+EFI_STATUS
+EFIAPI
+BeginRecoveryFdt (VOID)
+{
+  EFI_STATUS Status;
+  VOID *Fdt;
+
+  if (mRecoveryFdt != NULL) {
+    return EFI_ALREADY_STARTED;
+  }
+  Status = LoadPlatformFdt (&Fdt, FDT_COMPAT_MODE_MAINLINE);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = ApplyPlatformFdtFixups (&Fdt);
+  if (EFI_ERROR (Status)) {
+    FreePool (Fdt);
+    return Status;
+  }
+  mPreviousFdt = NULL;
+  EfiGetSystemConfigurationTable (&gFdtTableGuid, &mPreviousFdt);
+  mRecoveryFdt = Fdt;
+  Status = gBS->InstallConfigurationTable (&gFdtTableGuid, Fdt);
+  if (EFI_ERROR (Status)) {
+    mRecoveryFdt = NULL;
+    FreePool (Fdt);
+  }
+  return Status;
+}
+
+STATIC
+EFI_STATUS
+EFIAPI
+EndRecoveryFdt (VOID)
+{
+  EFI_STATUS Status;
+
+  if (mRecoveryFdt == NULL) {
+    return EFI_NOT_STARTED;
+  }
+  Status = gBS->InstallConfigurationTable (&gFdtTableGuid, mPreviousFdt);
+  if (!EFI_ERROR (Status)) {
+    FreePool (mRecoveryFdt);
+    mRecoveryFdt = NULL;
+    mPreviousFdt = NULL;
+  }
+  return Status;
+}
+
+STATIC M6_RECOVERY_FDT_PROTOCOL mRecoveryFdtProtocol = {
+  BeginRecoveryFdt,
+  EndRecoveryFdt
+};
+
 EFI_STATUS
 EFIAPI
 FdtPlatformDxeInitialize (
@@ -1296,9 +1357,17 @@ FdtPlatformDxeInitialize (
   EFI_EVENT   Event;
   UINT32      CompatMode;
 
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    Status = gBS->InstallMultipleProtocolInterfaces (&ImageHandle, &gM6RecoveryFdtProtocolGuid,
+                                                    &mRecoveryFdtProtocol, NULL);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_WARN, "FdtPlatform: Recovery protocol installation failed: %r\n", Status));
+    }
+  }
+
   if ((PcdGet32 (PcdConfigTableMode) & CONFIG_TABLE_MODE_FDT) == 0) {
     DEBUG ((DEBUG_WARN, "FdtPlatform: FDT support is disabled by the settings.\n"));
-    return EFI_UNSUPPORTED;
+    return FixedPcdGetBool (PcdNanoPiSetupUi) ? EFI_SUCCESS : EFI_UNSUPPORTED;
   }
 
   if (PcdGet8 (PcdFdtSupportOverrides)) {

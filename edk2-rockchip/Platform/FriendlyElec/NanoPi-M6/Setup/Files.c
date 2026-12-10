@@ -4,6 +4,7 @@
 **/
 
 #include "Setup.h"
+#include "RecoveryPath.h"
 #include <Guid/FileInfo.h>
 #include <Guid/FileSystemInfo.h>
 #include <Pi/PiFirmwareFile.h>
@@ -658,4 +659,26 @@ DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count)
 
   FreePool (Handles);
   return EFI_SUCCESS;
+}
+
+VOID
+StartRecovery (
+  IN OUT SETUP *Setup
+  )
+{
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_STATUS Status;
+
+  EfiBootManagerConnectAll ();
+  Status = FindRecoveryPath (&Path);
+  if (!EFI_ERROR (Status)) {
+    FreePool (Path);
+    Status = GetFileDevicePathFromAnyFv (&gM6RecoveryBootGuid, EFI_SECTION_PE32, 0, &Path);
+  }
+  if (EFI_ERROR (Status)) {
+    StatusMessage (&Setup->Console, L"System Recovery unavailable", Status);
+    return;
+  }
+  BootPath (Setup, Path, L"NanoPi System Recovery", FALSE);
+  FreePool (Path);
 }

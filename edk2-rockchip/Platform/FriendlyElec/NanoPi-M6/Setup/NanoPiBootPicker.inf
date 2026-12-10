@@ -22,6 +22,8 @@
   NetworkMenu.c
   NetworkPolicy.c
   NetworkPolicy.h
+  RecoveryPath.c
+  RecoveryPath.h
   Info.c
   Rtc.c
   PlatformSettings.c
@@ -54,6 +56,7 @@
 [Guids]
   gM6SettingsGuid
   gM6NetworkBootGuid
+  gM6RecoveryBootGuid
   gNetworkStackConfigFormSetGuid
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid
@@ -62,6 +65,7 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gEfiPartitionInfoProtocolGuid
   gEfiSimpleNetworkProtocolGuid
   gM6DefaultLogoProtocolGuid
   gM6CpuInfoProtocolGuid

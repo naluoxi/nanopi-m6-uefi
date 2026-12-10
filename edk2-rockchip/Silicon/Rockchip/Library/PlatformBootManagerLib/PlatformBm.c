@@ -21,6 +21,7 @@
 #include <Library/DxeServicesLib.h>
 #include <Library/HobLib.h>
 #include <Library/PcdLib.h>
+#include <Library/PrintLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
@@ -36,6 +37,7 @@
 #include <Protocol/PlatformBootManager.h>
 #include <Guid/BootDiscoveryPolicy.h>
 #include <Guid/EventGroup.h>
+#include <Guid/GlobalVariable.h>
 #include <Guid/NonDiscoverableDevice.h>
 #include <Guid/TtyTerm.h>
 #include <Guid/SerialPortLibVendor.h>
@@ -45,7 +47,7 @@
 
 #define BOOT_PROMPT  L"Setup (ESC/F2)   Shell (F1)   Reset to MaskROM (F4)   Continue (Enter)"
 
-#define NANOPI_BOOT_PROMPT  L"DEL Setup    F12 Boot Menu    ESC Boot Information    Enter Continue"
+#define NANOPI_BOOT_PROMPT  L"DEL Setup   F11 Recovery   F12 Boot Menu   ESC Boot Info   Enter Continue"
 
 STATIC CONST EFI_GUID mNanoPiPickerGuid =
   { 0x9d18d358, 0x1882, 0x4c0c, { 0xb9, 0x60, 0xa5, 0x4e, 0x45, 0x13, 0x26, 0xde } };
@@ -510,6 +512,64 @@ PlatformRegisterFvBootOption (
 
 STATIC
 VOID
+RegisterRecoveryHotkey (VOID)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_BOOT_MANAGER_LOAD_OPTION Option;
+  EFI_STATUS Status;
+  EFI_INPUT_KEY Key = { SCAN_F11, CHAR_NULL };
+  CHAR16 Name[12];
+  UINTN Size;
+  UINTN Number = LoadOptionNumberUnassigned;
+  BOOLEAN Reuse = FALSE;
+  CONST UINT32 Attributes = LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_ACTIVE | LOAD_OPTION_HIDDEN;
+
+  Status = GetFileDevicePathFromAnyFv (&gM6RecoveryBootGuid, EFI_SECTION_PE32, 0, &Path);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  // Register an ordinary Boot#### and Key#### outside BootOrder. Never overwrite
+  // a slot used by an OS, user, or another firmware component.
+  for (UINTN Scan = 0xf100; Scan <= 0xf1ff; Scan++) {
+    UnicodeSPrint (Name, sizeof (Name), L"Boot%04X", Scan);
+    Size = 0;
+    Status = gRT->GetVariable (Name, &gEfiGlobalVariableGuid, NULL, &Size, NULL);
+    if (Status == EFI_NOT_FOUND && Number == LoadOptionNumberUnassigned) {
+      Number = Scan;
+    } else if (Status == EFI_BUFFER_TOO_SMALL &&
+               !EFI_ERROR (EfiBootManagerVariableToLoadOption (Name, &Option))) {
+      BOOLEAN Same = Option.Attributes == Attributes &&
+                     GetDevicePathSize (Option.FilePath) == GetDevicePathSize (Path) &&
+                     CompareMem (Option.FilePath, Path, GetDevicePathSize (Path)) == 0;
+      EfiBootManagerFreeLoadOption (&Option);
+      if (Same) {
+        Number = Scan;
+        Reuse = TRUE;
+        break;
+      }
+    }
+  }
+
+  if (Number != LoadOptionNumberUnassigned) {
+    Status = EFI_SUCCESS;
+    if (!Reuse) {
+      Status = EfiBootManagerInitializeLoadOption (&Option, Number, LoadOptionTypeBoot,
+                                                  Attributes, L"NanoPi System Recovery", Path, NULL, 0);
+      if (!EFI_ERROR (Status)) {
+        Status = EfiBootManagerLoadOptionToVariable (&Option);
+        EfiBootManagerFreeLoadOption (&Option);
+      }
+    }
+    if (!EFI_ERROR (Status)) {
+      EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)Number, 0, &Key, NULL);
+    }
+  }
+  FreePool (Path);
+}
+
+STATIC
+VOID
 GetPlatformOptions (
   VOID
   )
@@ -824,6 +884,7 @@ PlatformRegisterOptionsAndKeys (
     PlatformRegisterFvBootOption (&mNanoPiPickerGuid, L"NanoPi one-time boot",
                                   LOAD_OPTION_CATEGORY_APP | LOAD_OPTION_ACTIVE | LOAD_OPTION_HIDDEN,
                                   &F12);
+    RegisterRecoveryHotkey ();
   } else {
     Status = EfiBootManagerAddKeyOptionVariable (NULL, (UINT16)BootOption.OptionNumber, 0, &Esc, NULL);
     ASSERT (Status == EFI_SUCCESS || Status == EFI_ALREADY_STARTED);

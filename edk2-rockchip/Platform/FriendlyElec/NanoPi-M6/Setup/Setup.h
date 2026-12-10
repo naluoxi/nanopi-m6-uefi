@@ -120,6 +120,7 @@ VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST 
 VOID NetworkMenu (IN OUT SETUP *Setup);
 BOOLEAN NetworkBootEnabled (VOID);
 VOID StartNetworkBoot (IN OUT SETUP *Setup);
+VOID StartRecovery (IN OUT SETUP *Setup);
 VOID StartShell (IN OUT SETUP *Setup);
 EFI_STATUS ReadSetupTime (OUT EFI_TIME *Time);
 VOID EditSetupTime (IN OUT SETUP *Setup, IN BOOLEAN Date);

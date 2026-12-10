@@ -48,6 +48,7 @@
   gEfiEventExitBootServicesGuid
 
 [Protocols]
+  gM6RecoveryFdtProtocolGuid
   gEfiLoadedImageProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
 

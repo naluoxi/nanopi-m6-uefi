@@ -1,0 +1,34 @@
+## @file
+#  Dispatch an independent Recovery EFI loader.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION = 0x0001001A
+  BASE_NAME = NanoPiRecoveryBoot
+  FILE_GUID = 9786afad-a2e8-4179-8e21-2792605e4c37
+  MODULE_TYPE = UEFI_APPLICATION
+  ENTRY_POINT = RecoveryBootEntry
+
+[Sources]
+  RecoveryBoot.c
+  RecoveryPath.c
+  RecoveryPath.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Silicon/Rockchip/RockchipPkg.dec
+
+[LibraryClasses]
+  BaseMemoryLib
+  DevicePathLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
+
+[Protocols]
+  gM6RecoveryFdtProtocolGuid
+  gEfiPartitionInfoProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid

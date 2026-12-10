@@ -4,6 +4,7 @@
 **/
 
 #include "Setup.h"
+#include "RecoveryPath.h"
 
 STATIC CONST EFI_GUID mAutoOption =
   { 0x8108ac4e, 0x9f11, 0x4d59, { 0x85, 0x0e, 0xe2, 0x1a, 0x52, 0x2c, 0x59, 0xb2 } };
@@ -477,6 +478,8 @@ BootItems (
   EFI_DEVICE_PATH_PROTOCOL *ShellPath = NULL;
   BOOLEAN ShellListed;
   CONST UINTN ShellItem = MAX_UINTN - 1;
+  CONST UINTN RecoveryItem = MAX_UINTN - 2;
+  EFI_DEVICE_PATH_PROTOCOL *RecoveryPath = NULL;
   CHAR16 Device[72];
   UINTN Follow = MAX_UINTN;
   CHAR16 Line[140];
@@ -500,6 +503,10 @@ BootItems (
       }
 
       GetShellPath (&ShellPath);
+      if (RecoveryPath != NULL) {
+        FreePool (RecoveryPath);
+      }
+      FindRecoveryPath (&RecoveryPath);
     }
 
     Status = CollectOptions (Setup, &Options, &Count);
@@ -509,7 +516,7 @@ BootItems (
       break;
     }
 
-    Mapping = AllocatePool ((Count + MediaCount + 2) * sizeof (*Mapping));
+    Mapping = AllocatePool ((Count + MediaCount + 3) * sizeof (*Mapping));
     if (Mapping == NULL) {
       EfiBootManagerFreeLoadOptions (Options, Count);
       break;
@@ -545,6 +552,10 @@ BootItems (
       Mapping[Used++] = ShellItem;
     }
 
+    if (RecoveryPath != NULL) {
+      Mapping[Used++] = RecoveryItem;
+    }
+
     if (Follow != MAX_UINTN) {
       for (Index = 0; Index < Used; Index++) {
         if (Mapping[Index] < Count && Options[Mapping[Index]].OptionNumber == Follow) {
@@ -576,6 +587,8 @@ BootItems (
                          (Mode == PickNext ? L"Clear BootNext" : L"> Browse boot devices / EFI files"));
         } else if (Index < Used && Mapping[Index] == ShellItem) {
           StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
+        } else if (Index < Used && Mapping[Index] == RecoveryItem) {
+          StrCpyS (Line, ARRAY_SIZE (Line), L"NanoPi System Recovery");
         } else if (Index < Used && Mapping[Index] >= Count) {
           UnicodeSPrint (Line, sizeof (Line), L"> %s", Media[Mapping[Index] - Count].Label);
         } else if (Index < Used) {
@@ -613,6 +626,8 @@ BootItems (
         Index = Mapping[Selected];
         if (Index == ShellItem) {
           ShowBootDetails (Console, NULL, ShellPath, L"UEFI Shell");
+        } else if (Index == RecoveryItem) {
+          ShowBootDetails (Console, NULL, RecoveryPath, L"NanoPi System Recovery");
         } else if (Index >= Count) {
           ShowBootDetails (Console, NULL, Media[Index - Count].Path, Media[Index - Count].Label);
         } else {
@@ -639,6 +654,9 @@ BootItems (
           Refresh = TRUE;
         } else if (Mapping[Selected] == ShellItem) {
           BootPath (Setup, ShellPath, L"UEFI Shell", FALSE);
+          Refresh = TRUE;
+        } else if (Mapping[Selected] == RecoveryItem) {
+          StartRecovery (Setup);
           Refresh = TRUE;
         } else if (Mapping[Selected] != MAX_UINTN) {
           BootPath (Setup, Media[Mapping[Selected] - Count].Path, L"Removable media fallback", FALSE);
@@ -671,5 +689,8 @@ BootItems (
   FreeBootMedia (Media, MediaCount);
   if (ShellPath != NULL) {
     FreePool (ShellPath);
+  }
+  if (RecoveryPath != NULL) {
+    FreePool (RecoveryPath);
   }
 }

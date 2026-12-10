@@ -124,6 +124,7 @@
   $(PLATFORM_DIRECTORY)/Setup/NanoPiSetup.inf
   $(PLATFORM_DIRECTORY)/Setup/NanoPiBootPicker.inf
   $(PLATFORM_DIRECTORY)/Setup/NetworkBoot.inf
+  $(PLATFORM_DIRECTORY)/Setup/RecoveryBoot.inf
 !ifdef NANOPI_SETUP_TEST
   $(PLATFORM_DIRECTORY)/Setup/Tests/Fixture.inf
   $(PLATFORM_DIRECTORY)/Setup/Tests/NetworkTarget.inf

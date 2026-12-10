@@ -23,6 +23,7 @@ typedef enum {
   Shell,
   Network,
   NetworkBoot,
+  Recovery,
   Logo,
   SaveExit,
   DiscardExit,
@@ -108,6 +109,7 @@ STATIC CONST ROW mTools[] = {
   { L"EFI file browser", Override, L"Choose an EFI boot entry or browse a readable device." },
   { L"Logo Manager", Logo, L"Preview and manage the boot logo and its separate resource partition." },
   { L"iPXE Network Boot", NetworkBoot, L"Launch iPXE with saved firmware network settings." },
+  { L"System Recovery", Recovery, L"Boot the independent rescue operating system from its dedicated partition." },
 };
 
 STATIC CONST ROW mExit[] = {
@@ -330,6 +332,9 @@ RunAction (
       break;
     case NetworkBoot:
       StartNetworkBoot (Setup);
+      break;
+    case Recovery:
+      StartRecovery (Setup);
       break;
     case Shell:
       StartShell (Setup);
