@@ -8,3 +8,6 @@
 #undef NET_PROTO_IPV6
 #define PING_CMD
 #define NSLOOKUP_CMD
+
+#define PXE_MENU
+#define M6_IPXE_CHAIN_GUARD

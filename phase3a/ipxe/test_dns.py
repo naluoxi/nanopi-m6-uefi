@@ -27,9 +27,11 @@ class DnsEndpoint:
 
     def qemu_args(self, network):
         port = self.sock.getsockname()[1]
-        return ["-netdev", network.replace("id=pxe,", "id=slirp,"),
-                "-netdev", "hubport,id=local-ip,hubid=0,netdev=slirp",
-                "-netdev", f"socket,id=dnslink,udp=127.0.0.1:{port},localaddr=127.0.0.1:{self.peer[1]}",
+        ip = [] if network is None else [
+            "-netdev", network.replace("id=pxe,", "id=slirp,"),
+            "-netdev", "hubport,id=local-ip,hubid=0,netdev=slirp",
+        ]
+        return ip + ["-netdev", f"socket,id=dnslink,udp=127.0.0.1:{port},localaddr=127.0.0.1:{self.peer[1]}",
                 "-netdev", "hubport,id=local-dns,hubid=0,netdev=dnslink",
                 "-netdev", "hubport,id=pxe,hubid=0", "-device", "virtio-net-pci,netdev=pxe"]
 

@@ -97,7 +97,7 @@ def item(vm, label):
     time.sleep(0.35)
 
 
-def configure(vm, *, enable=False, static=False, url=None, capture=False):
+def configure(vm, *, enable=False, static=False, url=None, capture=False, mode=None):
     network_menu(vm)
     if capture:
         vm.capture("network-configuration")
@@ -109,6 +109,12 @@ def configure(vm, *, enable=False, static=False, url=None, capture=False):
     if enable:
         item(vm, "iPXE Network Boot: Disabled")
         await_view(vm, "iPXE Network Boot: Enabled")
+    mode = mode or ("Custom URL" if url else "Interactive Shell")
+    if not any("iPXE boot method: " + mode in line for line in screen(vm).display):
+        item(vm, "iPXE boot method:")
+        await_view(vm, "Auto (DHCP/PXE)")
+        select(vm, mode)
+        await_view(vm, "iPXE boot method: " + mode)
     if static:
         item(vm, "IPv4 configuration: DHCP")
         await_view(vm, "IPv4 configuration: Static")
@@ -249,6 +255,10 @@ def uart_case(vm):
     send(b"\r", "Initialization timeout")
     arrows(b"\x1b[B", 1)
     send(b"\r", "iPXE Network Boot: Enabled")
+    arrows(b"\x1b[B", 11)
+    send(b"\r", "Interactive Shell")
+    arrows(b"\x1b[B", 2)
+    send(b"\r", "iPXE boot method: Interactive Shell")
     send(b"\x1b", "Network Configuration")
     arrows(b"\x1b[D", 2)
     send(b"\r", "Save Changes")
@@ -346,6 +356,7 @@ def policy_case(vm):
     await_view(vm, "System model")
     network_menu(vm)
     assert any("iPXE Network Boot: Disabled" in line for line in screen(vm).display)
+    assert any("iPXE boot method: Auto (DHCP/PXE)" in line for line in screen(vm).display)
     vm.capture("ipxe-defaults")
     fresh(vm, "esc", "f10", expect="Save Changes")
     fresh(vm, "left", "ret")
@@ -355,17 +366,34 @@ def policy_case(vm):
     assert not any("iPXE Network Boot" in line for line in screen(vm).display)
 
 
+def offline_shell_case(vm):
+    vm.start("offline-shell")
+    await_view(vm, "System model", 40)
+    saved = configure(vm, enable=True, mode="Interactive Shell")
+    open_picker(vm)
+    await_view(vm, "Connection timed out", 25)
+    await_view(vm, "iPXE>")
+    send(vm, "ifstat", "net0:")
+    vm.capture("shell-without-dhcp")
+    send(vm, "exit", "EFI program returned")
+    fresh(vm, "ret", "esc")
+    assert state(vm) == saved
+
+
 def main():
     location = os.environ.get("M6_NETBOOT_INSTALLER")
     installer = Path(location) if location else None
     args = config()
     network, ca, plain, https = prepare(args.out.resolve(), args.apps, installer)
-    dns = DnsEndpoint(args.out / "dns.log") if os.environ.get("M6_TEST_DNS") else None
+    offline = os.environ.get("M6_NETBOOT_SHELL_OFFLINE")
+    dns = DnsEndpoint(args.out / "dns.log") if offline or os.environ.get("M6_TEST_DNS") else None
     try:
         with Qemu(args.out, args.apps, args.qemu, args.firmware, serial_input=args.serial_only,
-                  network=dns.qemu_args(network) if dns else network, network_test=True, tls_ca=ca) as vm:
+                  network=dns.qemu_args(None if offline else network) if dns else network, network_test=True, tls_ca=ca) as vm:
             if args.serial_only:
                 uart_case(vm)
+            elif offline:
+                offline_shell_case(vm)
             elif os.environ.get("M6_NETBOOT_POLICY"):
                 policy_case(vm)
             elif os.environ.get("M6_NETBOOT_INSTALLER_ONLY"):
@@ -381,6 +409,7 @@ def main():
             service.shutdown()
             service.server_close()
     results = ("UART: Setup, DHCP, iPXE shell, HTTP and EFI return." if args.serial_only else
+               "Interactive Shell after a DHCP timeout, then return with unchanged BootOrder." if offline else
                "Setup policy: discard, BootOrder, BootNext, defaults and disabled filtering." if os.environ.get("M6_NETBOOT_POLICY") else
                "Genuine Debian ARM64 netboot components reached the installer." if os.environ.get("M6_NETBOOT_INSTALLER_ONLY") else
                "Negative: untrusted TLS, no network interface and local fallback." if os.environ.get("M6_NETBOOT_NEGATIVE") else

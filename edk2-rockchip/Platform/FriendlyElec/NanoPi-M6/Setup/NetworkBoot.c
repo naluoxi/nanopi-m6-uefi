@@ -32,6 +32,9 @@ NetworkBootEntry (
   VOID *Snp;
   CHAR16 Script[640];
   CHAR16 Interface[320];
+  CONST CHAR16 *Action = L"";
+  CONST CHAR16 *Failure;
+  CONST CHAR16 *Url = L"";
 
   if (EFI_ERROR (Status)) {
     return Status;
@@ -40,9 +43,10 @@ NetworkBootEntry (
     return EFI_UNSUPPORTED;
   }
   if (!M6NetworkConfigured (&Policy)) {
-    Print (L"iPXE: complete the static IPv4 settings in Setup.\n");
+    Print (L"iPXE: complete the selected boot mode and IPv4 settings in Setup.\n");
     return EFI_INVALID_PARAMETER;
   }
+  Failure = Policy.BootMode == M6_NET_SHELL ? L"goto interactive" : L"goto failed";
   Status = GetFileDevicePathFromAnyFv (&gM6IpxePayloadGuid, EFI_SECTION_PE32, 0, &Path);
   if (EFI_ERROR (Status)) {
     return Status;
@@ -65,24 +69,34 @@ NetworkBootEntry (
 
   Status = gBS->HandleProtocol (Child, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded);
   if (!EFI_ERROR (Status)) {
-    if (Policy.StaticIpv4) {
+    if (Policy.BootMode == M6_NET_AUTO) {
       UnicodeSPrint (Interface, sizeof (Interface),
-                     L"ifopen net0 || goto failed\niflinkwait --timeout %u net0 || goto failed\n"
+                     L"echo NanoPi Auto (DHCP/PXE)\nautoboot --timeout %u net0 || goto failed\n",
+                     Policy.Timeout * 1000);
+    } else if (Policy.StaticIpv4) {
+      UnicodeSPrint (Interface, sizeof (Interface),
+                     L"ifopen net0 || %s\niflinkwait --timeout %u net0 || %s\n"
                      L"set net0/ip " IP_FMT L"\nset net0/netmask " IP_FMT L"\nset net0/gateway " IP_FMT
                      L"\nset dns " IP_FMT L"\n",
-                     Policy.Timeout * 1000, IP_ARGS (Policy.Address), IP_ARGS (Policy.Mask),
+                     Failure, Policy.Timeout * 1000, Failure, IP_ARGS (Policy.Address), IP_ARGS (Policy.Mask),
                      IP_ARGS (Policy.Gateway), IP_ARGS (Policy.Dns));
     } else {
-      UnicodeSPrint (Interface, sizeof (Interface), L"dhcp --timeout %u net0 || goto failed\n",
-                     Policy.Timeout * 1000);
+      UnicodeSPrint (Interface, sizeof (Interface), L"dhcp --timeout %u net0 || %s\n",
+                     Policy.Timeout * 1000, Failure);
+    }
+
+    if (Policy.BootMode == M6_NET_CUSTOM) {
+      Action = L"chain --timeout 15000 ";
+      Url = Policy.Url;
+    } else if (Policy.BootMode == M6_NET_SHELL) {
+      Action = L":interactive\nshell";
     }
 
     UnicodeSPrint (Script, sizeof (Script),
                    L"ipxe.efi #!ipxe\n%s%s%s%s\nexit\n"
                    L":failed\necho NanoPi iPXE network boot failed. Returning to Boot Manager.\nexit\n",
                    Interface,
-                   Policy.Url[0] == 0 ? L"shell" : L"chain --timeout 15000 ",
-                   Policy.Url, Policy.Url[0] == 0 ? L"" : L" || goto failed");
+                   Action, Url, Policy.BootMode == M6_NET_CUSTOM ? L" || goto failed" : L"");
     Loaded->LoadOptions = Script;
     Loaded->LoadOptionsSize = (UINT32)StrSize (Script);
     Status = gBS->StartImage (Child, NULL, NULL);

@@ -67,6 +67,8 @@ NetworkMenu (
   CHAR16 Mode[50], Method[45], Timeout[60], Url[M6_URL_CAPACITY + 20];
   CHAR16 Ip[4][44];
   CHAR16 NativeMode[70];
+  CHAR16 BootMode[70];
+  CONST CHAR16 *BootModes[] = { L"Auto (DHCP/PXE)", L"Custom URL", L"Interactive Shell" };
   SETTING *NativeSetting = &Setup->Settings[SettingNativeNetwork];
   CONST CHAR16 *Titles[] = { L"IP Address", L"Subnet Mask", L"Gateway", L"DNS Server" };
 
@@ -86,12 +88,14 @@ NetworkMenu (
     UnicodeSPrint (NativeMode, sizeof (NativeMode), L"EDK2 Network Stack (next boot): %s",
                    Native.Enabled ? L"Enabled" : L"Disabled");
     CONST CHAR16 *Items[] = { L"Ethernet controller status", Mode, Method, Ip[0], Ip[1],
-                             Ip[2], Ip[3], Timeout, Url, L"Clear iPXE script URL", NativeMode };
+                             Ip[2], Ip[3], Timeout, Url, L"Clear iPXE script URL", NativeMode, BootMode };
 
     UnicodeSPrint (Mode, sizeof (Mode), L"iPXE Network Boot: %s", Policy.Enabled ? L"Enabled" : L"Disabled");
-    UnicodeSPrint (Method, sizeof (Method), L"IPv4 configuration: %s", Policy.StaticIpv4 ? L"Static" : L"DHCP");
+    UnicodeSPrint (BootMode, sizeof (BootMode), L"iPXE boot method: %s", BootModes[Policy.BootMode]);
+    UnicodeSPrint (Method, sizeof (Method), L"IPv4 configuration: %s",
+                   Policy.BootMode == M6_NET_AUTO ? L"DHCP (Auto)" : Policy.StaticIpv4 ? L"Static" : L"DHCP");
     UnicodeSPrint (Timeout, sizeof (Timeout), L"Initialization timeout: %u seconds", Policy.Timeout);
-    UnicodeSPrint (Url, sizeof (Url), L"iPXE script URL: %s", Policy.Url[0] ? Policy.Url : L"Interactive shell");
+    UnicodeSPrint (Url, sizeof (Url), L"iPXE script URL: %s", Policy.Url[0] ? Policy.Url : L"Not set");
     for (UINTN Index = 0; Index < ARRAY_SIZE (Addresses); Index++) {
       CONST UINT8 *A = Addresses[Index];
       UnicodeSPrint (Ip[Index], sizeof (Ip[Index]), L"%s: %u.%u.%u.%u",
@@ -116,9 +120,19 @@ NetworkMenu (
       }
       continue;
     }
-    if (Choice == 1) {
+    if (Choice == 11) {
+      UINTN Selected = PickList (&Setup->Console, L"iPXE boot method", BootModes, ARRAY_SIZE (BootModes));
+      if (Selected == MAX_UINTN) {
+        continue;
+      }
+      Policy.BootMode = (UINT16)Selected;
+    } else if (Choice == 1) {
       Policy.Enabled = !Policy.Enabled;
     } else if (Choice == 2) {
+      if (Policy.BootMode == M6_NET_AUTO) {
+        Message (&Setup->Console, L"IPv4 configuration", L"Auto uses DHCP to obtain the boot target.");
+        continue;
+      }
       Policy.StaticIpv4 = !Policy.StaticIpv4;
     } else if (Choice >= 3 && Choice <= 6) {
       CHAR16 Text[16];
@@ -154,6 +168,9 @@ NetworkMenu (
       }
     } else {
       ZeroMem (Policy.Url, sizeof (Policy.Url));
+      if (Policy.BootMode == M6_NET_CUSTOM) {
+        Policy.BootMode = M6_NET_AUTO;
+      }
     }
 
     Status = PendingSet (Item, sizeof (Policy), &Policy);

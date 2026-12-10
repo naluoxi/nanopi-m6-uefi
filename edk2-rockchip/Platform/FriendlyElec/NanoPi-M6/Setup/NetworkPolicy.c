@@ -62,18 +62,26 @@ M6NetworkDecode (
   if (Size == 0) {
     return TRUE;
   }
-  if (Size != sizeof (*Policy) || Data == NULL) {
+  if (Data == NULL || (Size != sizeof (*Policy) && Size != sizeof (*Policy) - sizeof (UINT16))) {
     return FALSE;
   }
 
-  CONST M6_NETWORK_POLICY *Value = Data;
-  if (Value->Version != M6_NETWORK_VERSION || Value->Enabled > 1 || Value->StaticIpv4 > 1 ||
-      Value->Timeout < 1 || Value->Timeout > 30 || Value->Url[M6_URL_CAPACITY - 1] != 0 ||
-      !M6ValidUrl (Value->Url)) {
+  M6_NETWORK_POLICY Value = { 0 };
+  CopyMem (&Value, Data, Size);
+  if (Size == sizeof (Value) - sizeof (UINT16) && Value.Version == 1) {
+    Value.Version = M6_NETWORK_VERSION;
+    Value.BootMode = Value.Url[0] ? M6_NET_CUSTOM : (Value.StaticIpv4 ? M6_NET_SHELL : M6_NET_AUTO);
+  } else if (Size != sizeof (Value) || Value.Version != M6_NETWORK_VERSION) {
     return FALSE;
   }
 
-  CopyMem (Policy, Value, sizeof (*Policy));
+  if (Value.Enabled > 1 || Value.StaticIpv4 > 1 || Value.BootMode > M6_NET_SHELL ||
+      Value.Timeout < 1 || Value.Timeout > 30 || Value.Url[M6_URL_CAPACITY - 1] != 0 ||
+      !M6ValidUrl (Value.Url)) {
+    return FALSE;
+  }
+
+  CopyMem (Policy, &Value, sizeof (*Policy));
   return TRUE;
 }
 
@@ -135,6 +143,12 @@ M6NetworkConfigured (
   IN CONST M6_NETWORK_POLICY *Policy
   )
 {
+  if (Policy->BootMode == M6_NET_AUTO) {
+    return TRUE;
+  }
+  if (Policy->BootMode == M6_NET_CUSTOM && Policy->Url[0] == 0) {
+    return FALSE;
+  }
   if (!Policy->StaticIpv4) {
     return TRUE;
   }

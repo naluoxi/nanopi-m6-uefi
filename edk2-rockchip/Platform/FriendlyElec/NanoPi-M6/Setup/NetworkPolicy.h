@@ -8,7 +8,11 @@
 #include <Uefi.h>
 
 #define M6_NETWORK_VARIABLE L"M6NetworkPolicy"
-#define M6_NETWORK_VERSION  1
+#define M6_NETWORK_VERSION  2
+
+#define M6_NET_AUTO         0
+#define M6_NET_CUSTOM       1
+#define M6_NET_SHELL        2
 #define M6_URL_CAPACITY     192
 #define M6_DEFAULT_TIMEOUT  6
 
@@ -22,6 +26,7 @@ typedef struct {
   UINT8 Gateway[4];
   UINT8 Dns[4];
   CHAR16 Url[M6_URL_CAPACITY];
+  UINT16 BootMode;
 } M6_NETWORK_POLICY;
 
 VOID M6NetworkDefaults (OUT M6_NETWORK_POLICY *Policy);

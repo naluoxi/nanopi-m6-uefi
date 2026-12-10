@@ -27,6 +27,7 @@ def main():
 #define TRUE true
 #define FALSE false
 typedef uint8_t UINT8;
+typedef uint16_t UINT16;
 typedef uint32_t UINT32;
 typedef size_t UINTN;
 typedef bool BOOLEAN;
@@ -50,7 +51,7 @@ static struct { EFI_STATUS (*GetVariable)(const CHAR16 *, void *, void *, UINTN 
 int main(void) {
   M6_NETWORK_POLICY policy, decoded;
   assert(M6GetNetworkPolicy(&policy) == EFI_SUCCESS);
-  assert(policy.Timeout == 6 && !policy.Enabled && !policy.StaticIpv4);
+  assert(policy.Timeout == 6 && !policy.Enabled && !policy.StaticIpv4 && policy.BootMode == M6_NET_AUTO);
   assert(M6NetworkDecode(&policy, sizeof(policy), &decoded));
   assert(!M6NetworkDecode(&policy, sizeof(policy) - 1, &decoded));
   policy.Timeout = 31;
@@ -69,6 +70,7 @@ int main(void) {
   assert(!M6ParseIpv4(L"192.0.2.", policy.Address));
   assert(M6ParseIpv4(L"255.255.255.0", policy.Mask));
   assert(M6ParseIpv4(L"192.0.2.254", policy.Gateway));
+  policy.BootMode = M6_NET_SHELL;
   policy.StaticIpv4 = TRUE;
   assert(M6NetworkConfigured(&policy));
   assert(M6ParseIpv4(L"198.51.100.254", policy.Gateway));
@@ -80,10 +82,26 @@ int main(void) {
   assert(M6ParseIpv4(L"255.255.255.0", policy.Mask));
   assert(M6ParseIpv4(L"192.0.2.255", policy.Address));
   assert(!M6NetworkConfigured(&policy));
+  M6NetworkDefaults(&policy);
+  policy.Version = 1;
+  policy.StaticIpv4 = TRUE;
+  assert(M6NetworkDecode(&policy, sizeof(policy) - sizeof(UINT16), &decoded));
+  assert(decoded.BootMode == M6_NET_SHELL);
+  wcscpy(policy.Url, L"http://boot.example.test/start.ipxe");
+  assert(M6NetworkDecode(&policy, sizeof(policy) - sizeof(UINT16), &decoded));
+  assert(decoded.BootMode == M6_NET_CUSTOM);
+  policy.StaticIpv4 = FALSE;
+  policy.Url[0] = 0;
+  assert(M6NetworkDecode(&policy, sizeof(policy) - sizeof(UINT16), &decoded));
+  assert(decoded.BootMode == M6_NET_AUTO);
+  decoded.BootMode = M6_NET_CUSTOM;
+  assert(!M6NetworkConfigured(&decoded));
   puts("PASS: network policy ABI/defaults, URL token validation, IPv4 and static route validation.");
 }
 """
-    code = stubs + "\n".join(re.sub(r"^#include [^\n]+\n", "", unit, flags=re.M) for unit in units) + cases
+    header, source = (re.sub(r"^#include [^\n]+\n", "", unit, flags=re.M) for unit in units)
+    # Match the target's two-byte CHAR16 alignment with the host's wide strings.
+    code = stubs + "#pragma pack(push, 2)\n" + header + "#pragma pack(pop)\n" + source + cases
     with tempfile.TemporaryDirectory() as tmp:
         source = Path(tmp) / "test.c"
         binary = source.with_suffix("")

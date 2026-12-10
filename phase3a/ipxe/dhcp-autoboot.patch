@@ -1,0 +1,232 @@
+diff --git a/src/hci/commands/autoboot_cmd.c b/src/hci/commands/autoboot_cmd.c
+index a61333a..7f157bf 100644
+--- a/src/hci/commands/autoboot_cmd.c
++++ b/src/hci/commands/autoboot_cmd.c
+@@ -39,10 +39,15 @@ FILE_SECBOOT ( PERMITTED );
+  */
+ 
+ /** "autoboot" options */
+-struct autoboot_options {};
++struct autoboot_options {
++	unsigned long timeout;
++};
+ 
+ /** "autoboot" option list */
+-static struct option_descriptor autoboot_opts[] = {};
++static struct option_descriptor autoboot_opts[] = {
++	OPTION_DESC ( "timeout", 't', required_argument,
++		      struct autoboot_options, timeout, parse_timeout ),
++};
+ 
+ /**
+  * "autoboot" payload
+@@ -52,8 +57,8 @@ static struct option_descriptor autoboot_opts[] = {};
+  * @ret rc		Return status code
+  */
+ static int autoboot_payload ( struct net_device *netdev,
+-			      struct autoboot_options *opts __unused ) {
+-	return netboot ( netdev );
++			      struct autoboot_options *opts ) {
++	return netboot_timeout ( netdev, opts->timeout );
+ }
+ 
+ /** "autoboot" command descriptor */
+diff --git a/src/image/efi_image.c b/src/image/efi_image.c
+index 0b4e257..8fd4851 100644
+--- a/src/image/efi_image.c
++++ b/src/image/efi_image.c
+@@ -23,6 +23,8 @@ FILE_SECBOOT ( PERMITTED );
+ #include <errno.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <strings.h>
++#include <config/general.h>
+ #include <wchar.h>
+ #include <ipxe/efi/efi.h>
+ #include <ipxe/efi/efi_snp.h>
+@@ -189,6 +191,37 @@ __weak int efi_fdt_uninstall ( void ) {
+ 	return 0;
+ }
+ 
++#ifdef M6_IPXE_CHAIN_GUARD
++/** Recognise standard iPXE binaries even when the server renames them. */
++static int efi_image_is_ipxe ( const struct image *image ) {
++	static const char sbat[] = "\nipxe,";
++	const char *path = ( image->uri ? image->uri->path : NULL );
++	const char *data = image->data;
++	const char *mark;
++	const char *end = ( data + image->len );
++
++	if ( path ) {
++		const char *slash = strrchr ( path, '/' );
++		const char *file = ( slash ? slash + 1 : path );
++		if ( strcasecmp ( file, "ipxe.efi" ) == 0 ||
++		     strcasecmp ( file, "snp.efi" ) == 0 ||
++		     strcasecmp ( file, "snponly.efi" ) == 0 )
++			return 1;
++	}
++
++	while ( ( size_t ) ( end - data ) >= ( sizeof ( sbat ) - 1 ) ) {
++		mark = memchr ( data, '\n', end - data );
++		if ( ! mark || ( size_t ) ( end - mark ) < ( sizeof ( sbat ) - 1 ) )
++			break;
++		if ( memcmp ( mark, sbat, sizeof ( sbat ) - 1 ) == 0 )
++			return 1;
++		data = mark + 1;
++	}
++
++	return 0;
++}
++#endif
++
+ /**
+  * Execute EFI image
+  *
+@@ -214,6 +247,13 @@ static int efi_image_exec ( struct image *image ) {
+ 	EFI_STATUS efirc;
+ 	int rc;
+ 
++#ifdef M6_IPXE_CHAIN_GUARD
++	if ( efi_image_is_ipxe ( image ) ) {
++		printf ( "iPXE chain refused to prevent a boot loop\n" );
++		return -ELOOP;
++	}
++#endif
++
+ 	/* Find an appropriate parent device handle to use */
+ 	snpdev = last_opened_snpdev();
+ 	if ( snpdev ) {
+diff --git a/src/include/usr/autoboot.h b/src/include/usr/autoboot.h
+index fbc8b10..46f3e60 100644
+--- a/src/include/usr/autoboot.h
++++ b/src/include/usr/autoboot.h
+@@ -39,6 +39,7 @@ extern int uriboot ( struct uri *filename, struct uri **root_paths,
+ extern struct uri *
+ fetch_next_server_and_filename ( struct settings *settings );
+ extern int netboot ( struct net_device *netdev );
++extern int netboot_timeout ( struct net_device *netdev, unsigned long timeout );
+ extern int ipxe ( struct net_device *netdev );
+ 
+ extern int pxe_menu_boot ( struct net_device *netdev );
+diff --git a/src/net/udp/dhcp.c b/src/net/udp/dhcp.c
+index 59b7c66..14941b7 100644
+--- a/src/net/udp/dhcp.c
++++ b/src/net/udp/dhcp.c
+@@ -306,9 +306,18 @@ static void dhcp_set_state ( struct dhcp_session *dhcp,
+  */
+ static int dhcp_has_pxeopts ( struct dhcp_packet *dhcppkt ) {
+ 
+-	/* Check for a next-server and boot filename */
+-	if ( dhcppkt->dhcphdr->siaddr.s_addr &&
+-	     ( dhcppkt_fetch ( dhcppkt, DHCP_BOOTFILE_NAME, NULL, 0 ) > 0 ) )
++	char filename[9];
++	int len;
++
++	/* A relative filename needs a server. A URL already names its host. */
++	len = dhcppkt_fetch ( dhcppkt, DHCP_BOOTFILE_NAME, filename,
++			      sizeof ( filename ) );
++	if ( len > 0 &&
++	     ( dhcppkt->dhcphdr->siaddr.s_addr ||
++	       dhcppkt_fetch ( dhcppkt, DHCP_TFTP_SERVER_NAME, NULL, 0 ) > 0 ||
++	       ( len > 7 && memcmp ( filename, "http://", 7 ) == 0 ) ||
++	       ( len > 8 && memcmp ( filename, "https://", 8 ) == 0 ) ||
++	       ( len > 7 && memcmp ( filename, "tftp://", 7 ) == 0 ) ) )
+ 		return 1;
+ 
+ 	/* Check for a PXE boot menu */
+diff --git a/src/usr/autoboot.c b/src/usr/autoboot.c
+index 3d46e65..a51ea97 100644
+--- a/src/usr/autoboot.c
++++ b/src/usr/autoboot.c
+@@ -25,6 +25,7 @@ FILE_LICENCE ( GPL2_OR_LATER_OR_UBDL );
+ FILE_SECBOOT ( PERMITTED );
+ 
+ #include <string.h>
++#include <ctype.h>
+ #include <stdio.h>
+ #include <errno.h>
+ #include <ipxe/netdevice.h>
+@@ -240,6 +241,10 @@ static void close_other_netdevs ( struct net_device *netdev ) {
+  * @ret uri		URI, or NULL on failure
+  */
+ struct uri * fetch_next_server_and_filename ( struct settings *settings ) {
++	const struct setting tftp_server = {
++		.tag = DHCP_TFTP_SERVER_NAME,
++		.type = &setting_type_string,
++	};
+ 	union {
+ 		struct sockaddr sa;
+ 		struct sockaddr_in sin;
+@@ -247,6 +252,10 @@ struct uri * fetch_next_server_and_filename ( struct settings *settings ) {
+ 	char *raw_filename = NULL;
+ 	struct uri *uri = NULL;
+ 	char *filename;
++	char *server = NULL;
++	char *path = NULL;
++	const char *name;
++	struct uri tftp = { .scheme = "tftp" };
+ 
+ 	/* Initialise server address */
+ 	memset ( &next_server, 0, sizeof ( next_server ) );
+@@ -278,12 +287,27 @@ struct uri * fetch_next_server_and_filename ( struct settings *settings ) {
+ 	if ( filename[0] )
+ 		printf ( "Filename: %s\n", filename );
+ 
+-	/* Construct URI */
++	/* A full URI takes precedence, followed by siaddr and Option 66.
++	 * Read all boot data from the same DHCP or ProxyDHCP response.
++	 */
+ 	uri = pxe_uri ( &next_server.sa, filename );
+-	if ( ! uri )
+-		goto err_parse;
+-
+- err_parse:
++	if ( ! uri && filename[0] && ! next_server.sin.sin_addr.s_addr &&
++	     fetch_string_setting_copy ( settings, &tftp_server, &server ) > 0 ) {
++		for ( name = server ; *name ; name++ ) {
++			if ( ! ( isalnum ( ( unsigned char ) *name ) ||
++				 *name == '.' || *name == '-' || *name == '_' ) )
++				goto out;
++		}
++		if ( asprintf ( &path, "/%s", filename ) < 0 )
++			goto out;
++		printf ( "TFTP server (DHCP 66 or BOOTP sname): %s\n", server );
++		tftp.host = server;
++		tftp.path = tftp.epath = path;
++		uri = uri_dup ( &tftp );
++	}
++ out:
++	free ( path );
++	free ( server );
+ 	free ( filename );
+  err_expand:
+ 	free ( raw_filename );
+@@ -389,7 +413,7 @@ static int have_pxe_menu ( void ) {
+  * @v netdev		Network device
+  * @ret rc		Return status code
+  */
+-int netboot ( struct net_device *netdev ) {
++int netboot_timeout ( struct net_device *netdev, unsigned long timeout ) {
+ 	struct san_boot_config san_config;
+ 	struct uri *filename;
+ 	struct uri *root_path;
+@@ -405,7 +429,7 @@ int netboot ( struct net_device *netdev ) {
+ 	ifstat ( netdev );
+ 
+ 	/* Configure device */
+-	if ( ( rc = ifconf ( netdev, NULL, 0 ) ) != 0 )
++	if ( ( rc = ifconf ( netdev, NULL, timeout ) ) != 0 )
+ 		goto err_dhcp;
+ 	route();
+ 
+@@ -465,6 +489,10 @@ int netboot ( struct net_device *netdev ) {
+ 	return rc;
+ }
+ 
++int netboot ( struct net_device *netdev ) {
++	return netboot_timeout ( netdev, 0 );
++}
++
+ /**
+  * Test if network device matches the autoboot device bus type and location
+  *
