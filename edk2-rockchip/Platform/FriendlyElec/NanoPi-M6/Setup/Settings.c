@@ -4,12 +4,14 @@
 **/
 
 #include "Setup.h"
+#include "NetworkPolicy.h"
+#include <Guid/NetworkStackConfigFormSet.h>
 
 // Existing RK3588 HII variable store, also used by ConfigTable.c.
 STATIC CONST EFI_GUID mRockchipSetupGuid =
   { 0x10f41c33, 0xa468, 0x42cd, { 0x85, 0xee, 0x70, 0x43, 0x21, 0x3f, 0x73, 0xa3 } };
 
-STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME, M6_LOGO_VARIABLE };
+STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME, M6_LOGO_VARIABLE, M6_NETWORK_VARIABLE, NETWORK_STACK_CONFIG_DATA_VAR_NAME };
 
 STATIC
 VOID
@@ -57,7 +59,8 @@ SettingsOpen (
   for (Index = 0; Index < SettingCount; Index++) {
     Item = &Setup->Settings[Index];
     Item->Name = mNames[Index];
-    Item->Guid = Index >= SettingCpu ? &gM6SettingsGuid :
+    Item->Guid = Index == SettingNativeNetwork ? &gNetworkStackConfigFormSetGuid :
+                 Index >= SettingCpu ? &gM6SettingsGuid :
                  (Index == SettingFdt || Index == SettingTable) ? &mRockchipSetupGuid : &gEfiGlobalVariableGuid;
     Status = GetVariable3 (Item->Name, Item->Guid, &Item->Original, &Item->Size, &Item->Attributes);
     if (Status == EFI_NOT_FOUND) {
@@ -190,6 +193,15 @@ SettingsSave (
   BOOLEAN Dirty[SettingCount];
   SETTING *Item;
 
+  Item = &Setup->Settings[SettingNetwork];
+  if (SettingChanged (Item)) {
+    M6_NETWORK_POLICY Network;
+    if (!M6NetworkDecode (Item->Pending, Item->PendingSize, &Network) ||
+        (Network.Enabled && !M6NetworkConfigured (&Network))) {
+      return EFI_INVALID_PARAMETER;
+    }
+  }
+
   for (Index = 0; Index < SettingCount; Index++) {
     Item = &Setup->Settings[Index];
     Dirty[Index] = SettingChanged (Item);
@@ -315,6 +327,8 @@ SettingsDefaults (
   PendingSet (&Setup->Settings[SettingCpu], 0, NULL);
   PendingSet (&Setup->Settings[SettingDevices], 0, NULL);
   PendingSet (&Setup->Settings[SettingLogo], 0, NULL);
+  PendingSet (&Setup->Settings[SettingNetwork], 0, NULL);
+  PendingSet (&Setup->Settings[SettingNativeNetwork], 0, NULL);
   Setup->RtcEdits = 0;
   return EFI_SUCCESS;
 }

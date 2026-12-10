@@ -44,6 +44,8 @@ typedef enum {
   SettingCpu,
   SettingDevices,
   SettingLogo,
+  SettingNetwork,
+  SettingNativeNetwork,
   SettingCount
 } SETTING_ID;
 
@@ -115,6 +117,9 @@ VOID BrowseFiles (IN OUT SETUP *Setup, IN CONST CHAR16 *Extension, IN CONST CHAR
 VOID LogoManager (IN OUT SETUP *Setup);
 VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);
 VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST CHAR16 *Label, IN BOOLEAN Create);
+VOID NetworkMenu (IN OUT SETUP *Setup);
+BOOLEAN NetworkBootEnabled (VOID);
+VOID StartNetworkBoot (IN OUT SETUP *Setup);
 VOID StartShell (IN OUT SETUP *Setup);
 EFI_STATUS ReadSetupTime (OUT EFI_TIME *Time);
 VOID EditSetupTime (IN OUT SETUP *Setup, IN BOOLEAN Date);

@@ -17,6 +17,7 @@
 #include <Protocol/PlatformLogo.h>
 #include <Protocol/BootLogo2.h>
 #include <Library/DxeServicesTableLib.h>
+#include <Library/DxeServicesLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PrintLib.h>
 #include <Library/UefiBootManagerLib.h>
@@ -31,6 +32,7 @@
 STATIC EFI_SERIAL_IO_PROTOCOL *mSerial;
 STATIC EFI_HANDLE mDevice;
 STATIC EFI_HANDLE mTestVolume;
+STATIC UINT16 mNetworkOption = MAX_UINT16;
 extern EFI_GUID gRockchipFirmwareBootDeviceProtocolGuid;
 STATIC CONST EFI_GUID mSetupFile =
   { 0x4ba14f5a, 0x91c3, 0x492c, { 0x9b, 0xeb, 0xc5, 0xf7, 0x71, 0xbc, 0x2b, 0xad } };
@@ -287,6 +289,122 @@ Seed (
 
 STATIC
 VOID
+PrepareNetworkFixture (VOID)
+{
+  STATIC EFI_GUID TlsCaGuid =
+    { 0xfd2340d0, 0x3dab, 0x4349, { 0xa6, 0xc7, 0x3b, 0x4f, 0x12, 0xb4, 0x8e, 0xae } };
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL *Root;
+  EFI_FILE_PROTOCOL *File;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  EFI_BOOT_MANAGER_LOAD_OPTION Option;
+  EFI_BOOT_MANAGER_LOAD_OPTION *Options;
+  UINTN Count;
+  EFI_STATUS Status;
+  UINT8 Ca[4096];
+  UINTN Bytes = sizeof (Ca);
+
+  if (EFI_ERROR (gBS->HandleProtocol (mDevice, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs)) ||
+      EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
+    return;
+  }
+  Status = Root->Open (Root, &File, L"\\NETTEST", EFI_FILE_MODE_READ, 0);
+  if (EFI_ERROR (Status)) {
+    Root->Close (Root);
+    return;
+  }
+  File->Close (File);
+
+  Status = Root->Open (Root, &File, L"\\TLSCA.ESL", EFI_FILE_MODE_READ, 0);
+  if (!EFI_ERROR (Status)) {
+    Status = File->Read (File, &Bytes, Ca);
+    File->Close (File);
+    if (!EFI_ERROR (Status) && Bytes > 0 && Bytes < sizeof (Ca)) {
+      Status = gRT->SetVariable (L"TlsCaCertificate", &TlsCaGuid,
+                                 EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS,
+                                 Bytes, Ca);
+      Report ("FIXTURE TLS ROOT %r\r\n", Status);
+    }
+  }
+  Root->Close (Root);
+
+  Status = GetFileDevicePathFromAnyFv (&gM6NetworkBootGuid, EFI_SECTION_PE32, 0, &Path);
+  if (EFI_ERROR (Status)) {
+    Report ("FIXTURE NETWORK FV %r\r\n", Status);
+    return;
+  }
+  Status = EfiBootManagerInitializeLoadOption (&Option, LoadOptionNumberUnassigned, LoadOptionTypeBoot,
+                                              LOAD_OPTION_ACTIVE, L"iPXE Network Boot", Path, NULL, 0);
+  FreePool (Path);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+  Options = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
+  INTN Index = EfiBootManagerFindLoadOption (&Option, Options, Count);
+  if (Index < 0) {
+    Status = EfiBootManagerAddLoadOptionVariable (&Option, MAX_UINTN);
+  } else {
+    Option.OptionNumber = Options[Index].OptionNumber;
+  }
+  EfiBootManagerFreeLoadOptions (Options, Count);
+  Report ("FIXTURE NETWORK OPTION %04x %r\r\n", Option.OptionNumber, Status);
+  if (!EFI_ERROR (Status)) {
+    mNetworkOption = (UINT16)Option.OptionNumber;
+  }
+  EfiBootManagerFreeLoadOption (&Option);
+}
+
+STATIC
+VOID
+DispatchNetworkOption (
+  IN BOOLEAN OneTime
+  )
+{
+  EFI_BOOT_MANAGER_LOAD_OPTION *Options;
+  UINTN Count;
+  UINT16 Next;
+  UINTN Size = sizeof (Next);
+  EFI_STATUS Status;
+
+  if (mNetworkOption == MAX_UINT16) {
+    return;
+  }
+  if (OneTime) {
+    Status = gRT->GetVariable (L"BootNext", &gEfiGlobalVariableGuid, NULL, &Size, &Next);
+    if (EFI_ERROR (Status) || Next != mNetworkOption) {
+      Report ("FIXTURE BOOTNEXT unavailable\r\n");
+      return;
+    }
+    // The test FV is mounted by this app, after virt's generic BDS ran.
+    // Consume the one-time variable while the same EFI boot option is reachable.
+    Status = gRT->SetVariable (L"BootNext", &gEfiGlobalVariableGuid, 0, 0, NULL);
+    if (EFI_ERROR (Status)) {
+      Report ("FIXTURE BOOTNEXT consume %r\r\n", Status);
+      return;
+    }
+  }
+
+  Options = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
+  for (UINTN Index = 0; Index < Count; Index++) {
+    if (!OneTime && (Options[Index].Attributes & (LOAD_OPTION_ACTIVE | LOAD_OPTION_CATEGORY)) != LOAD_OPTION_ACTIVE) {
+      continue;
+    }
+    if (Options[Index].OptionNumber == mNetworkOption) {
+      Report ("FIXTURE DISPATCH %a %04x\r\n", OneTime ? "BootNext" : "BootOrder", mNetworkOption);
+      EfiBootManagerBoot (&Options[Index]);
+      Report ("FIXTURE NETWORK RETURN %r\r\n", Options[Index].Status);
+      break;
+    }
+    if (!OneTime) {
+      Report ("FIXTURE first active BootOrder entry is %04x\r\n", Options[Index].OptionNumber);
+      break;
+    }
+  }
+  EfiBootManagerFreeLoadOptions (Options, Count);
+}
+
+STATIC
+VOID
 ReportState (VOID)
 {
   UINT16 Timeout = MAX_UINT16;
@@ -433,6 +551,7 @@ FixtureEntry (
                       EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof (Seeded), &Seeded);
   }
 
+  PrepareNetworkFixture ();
   Seeded = 1;
   gRT->SetVariable (L"FixtureSession", &mFixture, EFI_VARIABLE_BOOTSERVICE_ACCESS,
                     sizeof (Seeded), &Seeded);
@@ -447,6 +566,11 @@ FixtureEntry (
       gBS->WaitForEvent (1, &gST->ConIn->WaitForKey, &Index);
       Status = gST->ConIn->ReadKeyStroke (gST->ConIn, &Key);
     } while (Status == EFI_NOT_READY);
+
+    if (Key.UnicodeChar == L'n' || Key.UnicodeChar == L'b') {
+      DispatchNetworkOption (Key.UnicodeChar == L'n');
+      ReportState ();
+    }
 
     App = Key.ScanCode == SCAN_F12 ? L"\\PICKER.EFI" : L"\\SETUP.EFI";
     if (Key.UnicodeChar == L'5') {

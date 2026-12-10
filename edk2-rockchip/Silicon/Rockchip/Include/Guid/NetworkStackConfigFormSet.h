@@ -14,4 +14,18 @@
 
 extern EFI_GUID  gNetworkStackConfigFormSetGuid;
 
+#define NETWORK_STACK_CONFIG_DATA_VAR_NAME  L"NetworkStackConfigData"
+
+#pragma pack (1)
+
+typedef struct {
+  BOOLEAN    Enabled;
+  BOOLEAN    Ipv4Enabled;
+  BOOLEAN    Ipv6Enabled;
+  BOOLEAN    PxeBootEnabled;
+  BOOLEAN    HttpBootEnabled;
+} NETWORK_STACK_CONFIG_VARSTORE_DATA;
+
+#pragma pack ()
+
 #endif // __NETWORK_STACK_CONFIG_FORMSET_H__

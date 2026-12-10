@@ -123,8 +123,10 @@
 
   $(PLATFORM_DIRECTORY)/Setup/NanoPiSetup.inf
   $(PLATFORM_DIRECTORY)/Setup/NanoPiBootPicker.inf
+  $(PLATFORM_DIRECTORY)/Setup/NetworkBoot.inf
 !ifdef NANOPI_SETUP_TEST
   $(PLATFORM_DIRECTORY)/Setup/Tests/Fixture.inf
+  $(PLATFORM_DIRECTORY)/Setup/Tests/NetworkTarget.inf
 !endif
 
   # Splash screen logo

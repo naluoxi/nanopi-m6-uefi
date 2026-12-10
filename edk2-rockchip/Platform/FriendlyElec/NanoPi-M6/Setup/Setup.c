@@ -21,6 +21,8 @@ typedef enum {
   Timeout,
   SecureState,
   Shell,
+  Network,
+  NetworkBoot,
   Logo,
   SaveExit,
   DiscardExit,
@@ -65,6 +67,7 @@ STATIC CONST ROW mAdvanced[] = {
   { L"USB Configuration", UsbPage, L"Configure the OS FDT USB dual-role controller." },
   { L"Onboard Devices", OnboardPage, L"Control GPU and NPU visibility in the embedded OS FDT." },
   { L"PCIe Configuration", PciePage, L"Inspect fixed board wiring and firmware support." },
+  { L"Network Configuration", Network, L"Configure the embedded iPXE client and inspect firmware Ethernet interfaces." },
 };
 
 STATIC CONST ROW mCpu[] = {
@@ -104,6 +107,7 @@ STATIC CONST ROW mTools[] = {
   { L"UEFI Shell", Shell, L"Launch the standard Shell packaged in the firmware volume." },
   { L"EFI file browser", Override, L"Choose an EFI boot entry or browse a readable device." },
   { L"Logo Manager", Logo, L"Preview and manage the boot logo and its separate resource partition." },
+  { L"iPXE Network Boot", NetworkBoot, L"Launch iPXE with saved firmware network settings." },
 };
 
 STATIC CONST ROW mExit[] = {
@@ -320,6 +324,12 @@ RunAction (
       break;
     case Logo:
       LogoManager (Setup);
+      break;
+    case Network:
+      NetworkMenu (Setup);
+      break;
+    case NetworkBoot:
+      StartNetworkBoot (Setup);
       break;
     case Shell:
       StartShell (Setup);

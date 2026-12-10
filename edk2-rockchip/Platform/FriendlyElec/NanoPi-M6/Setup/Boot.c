@@ -236,8 +236,9 @@ ShowBootDetails (
 
 STATIC
 BOOLEAN
-IsShellPath (
-  IN EFI_DEVICE_PATH_PROTOCOL *Path
+IsFvAppPath (
+  IN EFI_DEVICE_PATH_PROTOCOL *Path,
+  IN CONST EFI_GUID *Guid
   )
 {
   EFI_DEVICE_PATH_PROTOCOL *Node;
@@ -246,7 +247,7 @@ IsShellPath (
     if (DevicePathType (Node) == MEDIA_DEVICE_PATH &&
         DevicePathSubType (Node) == MEDIA_PIWG_FW_FILE_DP &&
         DevicePathNodeLength (Node) == sizeof (MEDIA_FW_VOL_FILEPATH_DEVICE_PATH) &&
-        CompareGuid (&((MEDIA_FW_VOL_FILEPATH_DEVICE_PATH *)Node)->FvFileName, &gUefiShellFileGuid)) {
+        CompareGuid (&((MEDIA_FW_VOL_FILEPATH_DEVICE_PATH *)Node)->FvFileName, Guid)) {
       return TRUE;
     }
   }
@@ -517,7 +518,10 @@ BootItems (
     Used = 0;
     for (Index = 0; Index < Count; Index++) {
       Option = &Options[Index];
-      if (Mode == PickDirect && ShellPath != NULL && IsShellPath (Option->FilePath) &&
+      if (Mode != PickManage && IsFvAppPath (Option->FilePath, &gM6NetworkBootGuid) && !NetworkBootEnabled ()) {
+        continue;
+      }
+      if (Mode == PickDirect && ShellPath != NULL && IsFvAppPath (Option->FilePath, &gUefiShellFileGuid) &&
           !SamePath (Option->FilePath, ShellPath)) {
         continue;
       }
@@ -525,7 +529,7 @@ BootItems (
       if (Mode == PickManage || (!Protected (Option) &&
           (Mode != PickDirect || (Option->Attributes & LOAD_OPTION_ACTIVE) != 0))) {
         Mapping[Used++] = Index;
-        if (Mode == PickDirect && IsShellPath (Option->FilePath)) {
+        if (Mode == PickDirect && IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
           ShellListed = TRUE;
         }
       }
@@ -578,7 +582,7 @@ BootItems (
           Option = &Options[Mapping[Index]];
           if (Mode == PickDirect) {
             DescribeDevice (Option->FilePath, NULL, Device, sizeof (Device));
-            if (IsShellPath (Option->FilePath)) {
+            if (IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
               StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
             } else if (Automatic (Option)) {
               UnicodeSPrint (Line, sizeof (Line), L"%s  [Automatic]", Device);

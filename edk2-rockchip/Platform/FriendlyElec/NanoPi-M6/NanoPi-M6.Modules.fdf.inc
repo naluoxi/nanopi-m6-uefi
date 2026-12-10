@@ -19,5 +19,13 @@
   INF $(PLATFORM_DIRECTORY)/Setup/NanoPiSetup.inf
   INF $(PLATFORM_DIRECTORY)/Setup/NanoPiBootPicker.inf
 
+!ifdef M6_IPXE_EFI
+  INF $(PLATFORM_DIRECTORY)/Setup/NetworkBoot.inf
+  FILE APPLICATION = 879db582-c6d9-4ba6-9af6-df6f7bd8ac17 {
+    SECTION PE32 = $(M6_IPXE_EFI)
+    SECTION UI = "iPXE SNP"
+  }
+!endif
+
   # Splash screen logo
   INF $(VENDOR_DIRECTORY)/Drivers/LogoDxe/LogoDxe.inf

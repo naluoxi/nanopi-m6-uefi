@@ -17,18 +17,4 @@
 #define NETWORK_STACK_PXE_BOOT_ENABLED_DEFAULT   FixedPcdGetBool(PcdNetworkStackPxeBootEnabledDefault)
 #define NETWORK_STACK_HTTP_BOOT_ENABLED_DEFAULT  FixedPcdGetBool(PcdNetworkStackHttpBootEnabledDefault)
 
-#define NETWORK_STACK_CONFIG_DATA_VAR_NAME  L"NetworkStackConfigData"
-
-#pragma pack (1)
-
-typedef struct {
-  BOOLEAN    Enabled;
-  BOOLEAN    Ipv4Enabled;
-  BOOLEAN    Ipv6Enabled;
-  BOOLEAN    PxeBootEnabled;
-  BOOLEAN    HttpBootEnabled;
-} NETWORK_STACK_CONFIG_VARSTORE_DATA;
-
-#pragma pack ()
-
 #endif // __NETWORK_STACK_CONFIG_DXE_H__

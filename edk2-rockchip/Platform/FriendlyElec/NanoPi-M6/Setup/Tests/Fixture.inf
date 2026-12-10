@@ -21,6 +21,7 @@
   ShellPkg/ShellPkg.dec
 
 [LibraryClasses]
+  DxeServicesLib
   BaseMemoryLib
   M6LogoLib
   BaseLib
@@ -46,6 +47,7 @@
   gEfiSerialIoProtocolGuid
 
 [Guids]
+  gM6NetworkBootGuid
   gM6ResourcePartitionGuid
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid

@@ -19,6 +19,9 @@
   Boot.c
   Files.c
   LogoManager.c
+  NetworkMenu.c
+  NetworkPolicy.c
+  NetworkPolicy.h
   Info.c
   Rtc.c
   PlatformSettings.c
@@ -50,6 +53,8 @@
 
 [Guids]
   gM6SettingsGuid
+  gM6NetworkBootGuid
+  gNetworkStackConfigFormSetGuid
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid
   gEfiFileSystemInfoGuid
@@ -57,6 +62,7 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gEfiSimpleNetworkProtocolGuid
   gM6DefaultLogoProtocolGuid
   gM6CpuInfoProtocolGuid
   gPcf8563RealTimeClockLibI2cMasterProtocolGuid
@@ -67,3 +73,8 @@
 
 [Pcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdFirmwareVersionString
+  gRockchipTokenSpaceGuid.PcdNetworkStackEnabledDefault
+  gRockchipTokenSpaceGuid.PcdNetworkStackIpv4EnabledDefault
+  gRockchipTokenSpaceGuid.PcdNetworkStackIpv6EnabledDefault
+  gRockchipTokenSpaceGuid.PcdNetworkStackPxeBootEnabledDefault
+  gRockchipTokenSpaceGuid.PcdNetworkStackHttpBootEnabledDefault

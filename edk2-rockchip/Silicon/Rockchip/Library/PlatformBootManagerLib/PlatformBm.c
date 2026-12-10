@@ -17,6 +17,8 @@
 #include <Library/M6LogoLib.h>
 #include <Library/CapsuleLib.h>
 #include <Library/DevicePathLib.h>
+#include <Pi/PiFirmwareFile.h>
+#include <Library/DxeServicesLib.h>
 #include <Library/HobLib.h>
 #include <Library/PcdLib.h>
 #include <Library/UefiBootManagerLib.h>
@@ -426,7 +428,7 @@ PlatformRegisterFvBootOption (
   CONST EFI_GUID  *FileGuid,
   CHAR16          *Description,
   UINT32          Attributes,
-  EFI_INPUT_KEY   *Key
+  EFI_INPUT_KEY   *Key OPTIONAL
   )
 {
   EFI_STATUS                         Status;
@@ -472,23 +474,34 @@ PlatformRegisterFvBootOption (
                   LoadOptionTypeBoot
                   );
 
-  OptionIndex = EfiBootManagerFindLoadOption (
-                  &NewOption,
-                  BootOptions,
-                  BootOptionCount
-                  );
+  if (Key == NULL) {
+    // User changes to the title or active bit must not create a second entry.
+    OptionIndex = -1;
+    for (UINTN Index = 0; Index < BootOptionCount; Index++) {
+      UINTN PathSize = GetDevicePathSize (NewOption.FilePath);
+      if (GetDevicePathSize (BootOptions[Index].FilePath) == PathSize &&
+          CompareMem (NewOption.FilePath, BootOptions[Index].FilePath, PathSize) == 0) {
+        OptionIndex = (INTN)Index;
+        break;
+      }
+    }
+  } else {
+    OptionIndex = EfiBootManagerFindLoadOption (&NewOption, BootOptions, BootOptionCount);
+  }
 
   if (OptionIndex == -1) {
     Status = EfiBootManagerAddLoadOptionVariable (&NewOption, MAX_UINTN);
     ASSERT_EFI_ERROR (Status);
-    Status = EfiBootManagerAddKeyOptionVariable (
-               NULL,
-               (UINT16)NewOption.OptionNumber,
-               0,
-               Key,
-               NULL
-               );
-    ASSERT (Status == EFI_SUCCESS || Status == EFI_ALREADY_STARTED);
+    if (Key != NULL && !EFI_ERROR (Status)) {
+      Status = EfiBootManagerAddKeyOptionVariable (
+                 NULL,
+                 (UINT16)NewOption.OptionNumber,
+                 0,
+                 Key,
+                 NULL
+                 );
+      ASSERT (Status == EFI_SUCCESS || Status == EFI_ALREADY_STARTED);
+    }
   }
 
   EfiBootManagerFreeLoadOption (&NewOption);
@@ -824,6 +837,13 @@ PlatformRegisterOptionsAndKeys (
   F1.ScanCode    = SCAN_F1;
   F1.UnicodeChar = CHAR_NULL;
   PlatformRegisterFvBootOption (&gUefiShellFileGuid, L"UEFI Shell", 0, &F1);
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    EFI_DEVICE_PATH_PROTOCOL *NetworkPath;
+    if (!EFI_ERROR (GetFileDevicePathFromAnyFv (&gM6NetworkBootGuid, EFI_SECTION_PE32, 0, &NetworkPath))) {
+      FreePool (NetworkPath);
+      PlatformRegisterFvBootOption (&gM6NetworkBootGuid, L"iPXE Network Boot", LOAD_OPTION_ACTIVE, NULL);
+    }
+  }
 
   //
   // Register Maskrom Reset

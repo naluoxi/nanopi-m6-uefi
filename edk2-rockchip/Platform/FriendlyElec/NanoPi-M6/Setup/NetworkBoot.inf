@@ -1,0 +1,41 @@
+## @file
+#  Policy-aware iPXE launcher.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION = 0x0001001A
+  BASE_NAME = NanoPiNetworkBoot
+  FILE_GUID = f614f0ec-22b6-453a-a29e-fb86b04f1611
+  MODULE_TYPE = UEFI_APPLICATION
+  VERSION_STRING = 1.0
+  ENTRY_POINT = NetworkBootEntry
+
+[Sources]
+  NetworkBoot.c
+  NetworkPolicy.c
+  NetworkPolicy.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  Silicon/Rockchip/RockchipPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DxeServicesLib
+  MemoryAllocationLib
+  PrintLib
+  UefiApplicationEntryPoint
+  UefiBootManagerLib
+  UefiBootServicesTableLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gM6IpxePayloadGuid
+  gM6SettingsGuid
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleNetworkProtocolGuid

@@ -1,0 +1,20 @@
+## @file
+#  AArch64 test-only network boot target.
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION = 0x0001001A
+  BASE_NAME = NetworkTarget
+  FILE_GUID = 055d72a6-cea8-4c48-bc42-53478ec81621
+  MODULE_TYPE = UEFI_APPLICATION
+  ENTRY_POINT = NetworkTargetEntry
+
+[Sources]
+  NetworkTarget.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiLib

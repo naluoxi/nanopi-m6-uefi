@@ -13,6 +13,10 @@ APPS = {
     UUID("9d18d358-1882-4c0c-b960-a54e451326de"): "NanoPiBootPicker",
     UUID("7c04a583-9e3e-4f1c-ad65-e05268d0b4d1"): "Shell",
 }
+NETWORK_APPS = {
+    UUID("f614f0ec-22b6-453a-a29e-fb86b04f1611"): "NanoPiNetworkBoot",
+    UUID("879db582-c6d9-4ba6-9af6-df6f7bd8ac17"): "IpxeSnp",
+}
 FIXTURE = UUID("3a6da507-6cb3-47fa-973c-c0f4e845489f")
 
 
@@ -58,10 +62,11 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--acceptance-volume", action="store_true", help="verify the test FV contains only the three product apps")
     parser.add_argument("--logo-driver", action="store_true", help="also extract the production Logo DXE driver")
+    parser.add_argument("--network", action="store_true", help="also extract the iPXE launcher and payload")
     args = parser.parse_args()
     if args.logo_driver and args.acceptance_volume:
         parser.error("the test driver is copied separately from Acceptance.fv")
-    targets = dict(APPS)
+    targets = APPS | NETWORK_APPS if args.network else dict(APPS)
     logo = UUID("4b55f0bc-8b1a-11ec-bd4b-f42a7dcb925d")
     if args.logo_driver:
         targets[logo] = "LogoDxe"

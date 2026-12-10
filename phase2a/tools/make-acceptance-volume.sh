@@ -14,7 +14,10 @@ import sys
 source, destination = map(Path, sys.argv[1:])
 staging = destination.parent / "raw-ffs"
 staging.mkdir(parents=True, exist_ok=True)
-for name in ("NanoPiSetup", "NanoPiBootPicker", "Shell"):
+names = ["NanoPiSetup", "NanoPiBootPicker", "Shell"]
+if (source / "NanoPiNetworkBoot.ffs").is_file():
+    names += ["NanoPiNetworkBoot", "IpxeSnp"]
+for name in names:
     file = bytearray((source / f"{name}.ffs").read_bytes())
     if file[23] != 0xf8:
         raise ValueError(f"unexpected on-flash file state for {name}")
@@ -22,5 +25,9 @@ for name in ("NanoPiSetup", "NanoPiBootPicker", "Shell"):
     (staging / f"{name}.ffs").write_bytes(file)
 PY
 raw="$(dirname "$destination")/raw-ffs"
-"$genfv" -b 4096 -f "$raw/NanoPiSetup.ffs" -f "$raw/NanoPiBootPicker.ffs" -f "$raw/Shell.ffs" \
+files=(-f "$raw/NanoPiSetup.ffs" -f "$raw/NanoPiBootPicker.ffs" -f "$raw/Shell.ffs")
+if test -f "$source_ffs/NanoPiNetworkBoot.ffs"; then
+  files+=(-f "$raw/NanoPiNetworkBoot.ffs" -f "$raw/IpxeSnp.ffs")
+fi
+"$genfv" -b 4096 "${files[@]}" \
   -o "$destination" --FvNameGuid 53664986-bdb6-4f90-82f0-deb19b24a597

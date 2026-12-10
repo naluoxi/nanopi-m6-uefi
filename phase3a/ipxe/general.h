@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later OR UBDL-1.0 */
+#undef SANBOOT_PROTO_AOE
+#undef SANBOOT_PROTO_FCP
+#undef SANBOOT_PROTO_HTTP
+#undef SANBOOT_PROTO_IB_SRP
+#undef SANBOOT_PROTO_ISCSI
+#undef SANBOOT_CMD
+#undef NET_PROTO_IPV6
+#define PING_CMD
+#define NSLOOKUP_CMD

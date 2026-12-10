@@ -20,7 +20,7 @@
 | HII/控制台/Setup | HiiDatabaseDxe、SetupBrowserDxe、DisplayEngineDxe、UiApp、ConSplitterDxe、GraphicsConsoleDxe、TerminalDxe；SoC `RK3588DxeHii.vfr` | 保留 HII/变量及生效逻辑，新增统一文本 TUI 和 DEL/F12/F11/ESC 语义；上游 ESC 进入 Setup、F1 Shell、F4 MaskROM；F9/F10 调整保存与默认值 |
 | GOP/Logo | FriendlyElec `Drivers/LogoDxe`、`BootLogoLib`、SoC 显示驱动及 DSC 的 HDMI0 | [Phase 3A.2](../phase3a/LOGO-MANAGER.md) 复用文件浏览和 BootLogo 底层，实现 BMP 导入、预览与可选分区双槽存储。显示与介质耐久性待实机验证 |
 | TF/eMMC/USB/NVMe | `RkSdmmcDxe`、`DwMmcHcDxe`、`SdMmcPciHcDxe`、`SdDxe`/`EmmcDxe`、USB Bus / Xhci / Mass Storage、`SoC/Drivers/RK3588Dxe/PciExpress30.c`、NvmExpressDxe | 复用枚举，验证所有物理端口和 PCIe 拓扑；需单独验证 NVMe ESP 独立启动、原版 ISO USB 启动、eMMC 起机；扩展 USB 角色和 PCIe 参数需校验实际硬件 |
-| 有线网络/启动 | `NetworkPkg/Network.fdf.inc`、`NetworkStackConfigDxe`、`SoC/Drivers/GmacPlatformDxe`，M6 GMAC1 | PXE/HTTP 配置属于已有基础；iPXE 单独集成测试；有线无现场链路证据，PXE/HTTP 项可见仅证明曾枚举 |
+| 有线网络/启动 | `NetworkPkg/Network.fdf.inc`、`NetworkStackConfigDxe`、`SoC/Drivers/GmacPlatformDxe`，M6 GMAC1 | 原生 PXE/HTTP 与 [Phase 3A.3 iPXE](../phase3a/IPXE.md) 共用 SNP。iPXE 已通过独立网络的 virt 案例，实机 GMAC、协商与流量待验收 |
 | 网络 TTY | `TerminalDxe`、Simple Text Input/Output、Serial I/O、NetworkPkg 是基础 | TCP 终端、WebSocket 网关或原生 Web TTY、授权会话均需新模块；与本地/串口共享设置、焦点与会话 |
 | 时钟/CPU/外设 | `SoC/Drivers/RK3588Dxe/CpuPerformance.c`、HII/VFR 及 PCD 已覆盖三个簇的预设与自定义值 | 验证固件 SCMI 设置和 Linux OPP 的生效边界；GPU/NPU 开关及实际速率/温度需按标准 binding、驱动和实机验证 |
 | RTC | `NanoPi-M6.dsc` 开启 `RK_RTC8563_ENABLE`，I2C6 地址 `0x51`、runtime 支持，`Rtc8563PlatformDxe`、RealTimeClockRuntimeDxe | 验证实物及备用电，测试 GetTime/SetTime、断电保时、失效回退；网络校时新增 |
@@ -36,3 +36,5 @@ M6 v1.1 的默认兼容模式 PCD 为 Mainline，但板级 FDT 查找函数只�
 Phase 1A 在保留 v1.1 基线的开发分支中追加 M6 V1 Mainline FFS、默认 FDT 和规范内存发布。新版复用状态见 [设备树审计](../phase1a/DEVICETREE.md) 与 [启动路径](../phase1a/BOOT.md)。本页保留 Phase 0 验收时的上游能力快照。
 
 Phase 2A 的 HII、BDS 和文本控制台接入及当前复用状态见 [Setup 架构](../phase2a/ARCHITECTURE.md)。
+
+[Phase 3A.3](../phase3a/IPXE.md) 使用 GMAC1 的 SNP 和 NetworkPkg 原生栈控制。iPXE 作为固件卷里的 EFI 子应用，拥有独立客户端协议栈。后续固件网络控制台复用 SNP、MNP 和原生服务绑定。

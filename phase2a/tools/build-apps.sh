@@ -14,11 +14,11 @@ if ! test -x edk2/BaseTools/Source/C/bin/GenFw; then
   make -C edk2/BaseTools > "$out/basetools.log" 2>&1
 fi
 source "$PWD/edk2/edksetup.sh" --reconfig >/dev/null
-for module in NanoPiSetup NanoPiBootPicker Tests/Fixture; do
+for module in NanoPiSetup NanoPiBootPicker Tests/Fixture Tests/NetworkTarget; do
     log="$out/test-${module##*/}.log"
     build -s -n 0 -a AARCH64 -t GCC -b RELEASE -p "$board/NanoPi-M6.dsc"       -m "$board/Setup/$module.inf" -D NANOPI_SETUP_TEST=TRUE       -D FIRMWARE_VER="$(git describe --tags --always)"       > "$log" 2>&1 || { tail -80 "$log"; exit 1; }
 done
-for app in NanoPiSetup NanoPiBootPicker SetupFixture; do
+for app in NanoPiSetup NanoPiBootPicker SetupFixture NetworkTarget; do
     file=$(find workspace -path "*/OUTPUT/$app.efi" -print -quit)
     test -n "$file"
     cp "$file" "$out/"

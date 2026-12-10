@@ -16,7 +16,7 @@ import time
 
 
 class Qemu:
-    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None):
+    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None, network=None, tls_ca=None, network_test=False):
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.apps = apps.resolve()
@@ -25,6 +25,9 @@ class Qemu:
         self.serial_input = serial_input
         self.logo_disk = logo_disk
         self.logo_assets = logo_assets
+        self.network = network
+        self.tls_ca = tls_ca
+        self.network_test = network_test
         self.process = None
         self.connection = None
         self.channel = None
@@ -50,6 +53,10 @@ class Qemu:
             shutil.copy2(self.apps / "LogoDxe.efi", esp / "LOGODXE.EFI")
             for asset in self.logo_assets.iterdir():
                 shutil.copy2(asset, esp / asset.name)
+        if self.network_test:
+            (esp / "NETTEST").touch()
+        if self.tls_ca is not None:
+            shutil.copy2(self.tls_ca, esp / "TLSCA.ESL")
         acceptance_volume = self.apps / "Acceptance.fv"
         if acceptance_volume.exists():
             shutil.copy2(acceptance_volume, esp / "ACCEPT.FV")
@@ -84,6 +91,10 @@ class Qemu:
             "-device", "virtio-gpu-pci,xres=1280,yres=1024",
             "-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0",
         ]
+        if isinstance(self.network, list):
+            command += self.network
+        elif self.network:
+            command += ["-netdev", self.network, "-device", "virtio-net-pci,netdev=pxe"]
         if self.logo_disk is not None:
             command += ["-drive", f"if=none,format=raw,file={self.logo_disk.resolve()},id=resources",
                         "-device", "virtio-blk-pci,drive=resources"]
