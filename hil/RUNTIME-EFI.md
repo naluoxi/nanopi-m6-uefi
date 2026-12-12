@@ -2,6 +2,14 @@
 
 **Decision** Runtime MMC and secure-world resource arbitration are frozen for this release. Keep the ownership evidence and the write-protected FVB. The [current BDS policy and OS limitations](../phase5/README.md) supersede the old discovery experiment below. Runtime reads and supported volatile writes remain available. Linux efibootmgr writes and systemd reboot --firmware-setup cannot depend on durable writes. Future OS-side Secure Boot key enrollment would also need a supported persistent backend.
 
+## Phase 5.4 exception at the variable service
+
+The [session compatibility policy](../phase5/README.md#phase-54--runtime-boot-variable-compatibility)
+allows BootOrder and canonical Boot#### updates in the NV cache only.
+The underlying media restrictions below still apply. Earlier Linux write
+tests describe strict mode. No BootNext, OsIndications or authenticated
+key persistence is provided at runtime.
+
 ## Ownership boundary
 
 Advanced → Onboard Devices → eMMC Visibility uses bit 4 of M6DevicePolicy. Zero and missing mean Hidden. Setup stages it through Settings.c, including discard, save and the existing F9 defaults. DXE snapshots the decision before Setup. Saving does not change this boot. Both embedded FDTs identify the same RK3588 DWC MSHC node. PublishOsTree applies status to the OS tree only, including the optional replacement publication. The Recovery protocol publishes a separate visible Mainline copy and restores the preceding table on return. This applies to FDT-aware clients. It is not a security boundary or a guarantee about ACPI or an OS supplying its own tree.

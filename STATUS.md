@@ -2,7 +2,8 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
-| 5 | Board tested with installer caveat | [Two-level boot policy](phase5/README.md), eMMC Hidden with F11 override and [Runtime write protection](hil/RUNTIME-EFI.md). Debian 13.8 default NVRAM registration failed. Official installer fallback and no-NVRAM selections completed the install. First reboot and three cold boots passed. |
+| 5.4 | Board tested | [Session boot writes](phase5/README.md) enabled. Stock Debian 13.8 and Ubuntu Server 26.04.1 via virtual USB installed with default GRUB registration and booted automatically. Ubuntu Live needed temporary networkd matching correction for DHCP. Debian passed three cold boots, GRUB reinstall and discovery without a fallback. Runtime changes do not survive reset. |
+| 5 | Historical strict mode | [Two-level boot policy](phase5/README.md), eMMC Hidden with F11 override and [Runtime write protection](hil/RUNTIME-EFI.md). Debian 13.8 default NVRAM registration failed. Official installer fallback and no-NVRAM selections completed the install. First reboot and three cold boots passed. |
 | 0 | Accepted offline | Upstream v1.1 pinned, complete baseline build, layout and offline provenance checked. |
 | 1A | Accepted offline | NanoPi M6 V1 Mainline and Vendor DT payloads, default FDT publication and installer audit. |
 | 1B | Partial board coverage | Mainline FDT reached Linux. Five original ARM64 ISOs reached installer UI. HIL.4.2 installed Ubuntu and Debian on a spare disk with installer kernel updates. Both needed initial fallback selection. |
