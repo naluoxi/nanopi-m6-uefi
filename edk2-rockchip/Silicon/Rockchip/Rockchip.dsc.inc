@@ -556,13 +556,17 @@ FspiLib|Silicon/Rockchip/Library/FspiLib/FspiLib.inf
   Silicon/Rockchip/Drivers/RkFvbDxe/RkFvbDxe.inf
 !ifdef M6_BOOT_POLICY
   M6Variable/VariableRuntimeDxe.inf {
-!else
-  MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf {
-!endif
     <LibraryClasses>
       # Depex on gEdkiiNvVarStoreFormattedGuid installed by RkFvbDxe
       NULL|EmbeddedPkg/Library/NvVarStoreFormattedLib/NvVarStoreFormattedLib.inf
   }
+!else
+  MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf {
+    <LibraryClasses>
+      # Depex on gEdkiiNvVarStoreFormattedGuid installed by RkFvbDxe
+      NULL|EmbeddedPkg/Library/NvVarStoreFormattedLib/NvVarStoreFormattedLib.inf
+  }
+!endif
   MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteDxe.inf
 
   #

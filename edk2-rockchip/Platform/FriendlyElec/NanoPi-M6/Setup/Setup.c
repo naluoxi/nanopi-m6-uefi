@@ -16,6 +16,7 @@ typedef enum {
   TableMode,
   Slot1, Slot2, Slot3, Slot4,
   HardPriorities, UsbPriorities, NetPriorities,
+  Compatibility,
   BootOrder,
   CreateEntry,
   NextBoot,
@@ -114,6 +115,7 @@ STATIC CONST ROW mBoot[] = {
   { L"BootNext", NextBoot, L"Stage one standard EFI boot option for a subsequent boot." },
   { L"Boot timeout (seconds)", Timeout, L"F5 decreases and F6 increases. Zero disables the BDS delay." },
   { L"Boot Override", Override, L"Start an EFI entry now without editing BootOrder." },
+  { L"Runtime Boot Compatibility", Compatibility, L"Runtime Boot Variable Compatibility. Allow OS Boot#### and BootOrder edits in RAM until reset. Disabled protects all nonvolatile variables at runtime." },
 };
 
 STATIC CONST ROW mTools[] = {
@@ -172,6 +174,18 @@ TableLabel (
 }
 
 STATIC
+BOOLEAN
+CompatibilityEnabled (
+  IN SETUP *Setup
+  )
+{
+  SETTING *Item = &Setup->Settings[SettingCompatibility];
+
+  return Item->PendingSize == 0 ||
+         (Item->PendingSize == sizeof (UINT8) && *(UINT8 *)Item->Pending == 1);
+}
+
+STATIC
 VOID
 RowValue (
   IN SETUP *Setup,
@@ -185,6 +199,9 @@ RowValue (
 
   *Value = 0;
   switch (Action) {
+    case Compatibility:
+      UnicodeSPrint (Value, 200, L"[%s]", CompatibilityEnabled (Setup) ? L"Enabled" : L"Disabled");
+      break;
     case Slot1:
     case Slot2:
     case Slot3:
@@ -287,6 +304,12 @@ Adjust (
     case Slot4:
       SelectClass (Setup, Action - Slot1, Increase ? 1 : -1);
       return;
+    case Compatibility:
+    {
+      UINT8 Flag = !CompatibilityEnabled (Setup);
+      Status = PendingSet (&Setup->Settings[SettingCompatibility], sizeof (Flag), &Flag);
+      break;
+    }
     case Timeout:
       Seconds = (UINT16)SettingNumber (Setup, SettingTimeout);
       Seconds = MIN (Seconds, 60);
@@ -371,6 +394,7 @@ RunAction (
       ShowStorage (Setup);
       break;
     case FdtMode:
+    case Compatibility:
     case TableMode:
       Adjust (Setup, Action, TRUE);
       break;

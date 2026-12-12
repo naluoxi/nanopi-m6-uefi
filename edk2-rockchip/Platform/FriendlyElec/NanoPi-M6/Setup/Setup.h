@@ -48,6 +48,7 @@ typedef enum {
   SettingNetwork,
   SettingNativeNetwork,
   SettingPriority,
+  SettingCompatibility,
   SettingCount
 } SETTING_ID;
 
