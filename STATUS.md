@@ -15,10 +15,11 @@
 | 4A.1 | Accepted offline | [One-command Recovery builds](recovery/docs/BUILD.md), recorded packages and [cold Desktop ISO/eMMC verification](recovery/docs/ACCEPTANCE-4A1.md). |
 | HIL.0 | Accepted on the board | UART, HDMI observation, power cycling and SSH passed on the existing EDK2 v1.1 → TF GRUB → NVMe Debian path. |
 | HIL.1 | Accepted on the board | MaskROM detection, RAM loader and eMMC sample reads matched Linux. Persistent USB recovery writes remain untested. |
-| HIL.2 | Tested on board, awaiting review | Phase 4A RELEASE verified after writing to eMMC. Two cold starts without TF, Setup, F12, Shell, Mainline FDT and one-shot NVMe Debian read-only shell. |
-| 4B | Pending | [Desktop Recovery](recovery/docs/DEPLOY.md) has reserved GPT partitions only. Deployment needs separate authorization. |
+| HIL.2 | Accepted on the board | Phase 4A RELEASE verified after writing to eMMC. Two cold starts without TF, Setup, F12, Shell, Mainline FDT and one-shot NVMe Debian read-only shell. |
+| HIL.5A | Board tested before NVMe resize | Desktop eMMC partitions verified by direct readback. Cold F11 without NVMe, Tools, F12, Mainline FDT, tmpfs overlay, wired SSH, HDMI, XFCE and GParted passed. With NVMe present neither partition was automatically mounted and Linux reported zero sectors written or discarded. |
+| HIL.2.1 | Board migration complete | Offline ext4 shrink, dedicated 512 MiB NVMe ESP, Debian arm64 GRUB, standard fallback and firmware-created Debian entry. Verified automatic return from F11, root and ESP mounts, SSH and Docker. |
 
-The old TF has unstable reads and is removed. Production NVMe remains attached. There is no NVMe ESP or independent automatic Debian boot path yet. The existing kernel and initramfs ran via EFI Stub with journal replay disabled and Bash as init. Normal services were outside this check. See [handoff](NEXT-SESSION.md) for the HID workaround and open issues. Private evidence lives under `.local/artifacts/hil/`.
+The unreliable TF remains removed. eMMC hosts the accepted Phase 4A firmware and independent Desktop Recovery. The production NVMe hosts Debian including its own ESP, GRUB, kernel and initramfs. No external DTB is loaded. A Linux-created EFI entry disappeared after power-off. The Shell-created entry survived cold boot. See [handoff](NEXT-SESSION.md) for details. Hardware evidence and the sensitive offline disk backup stay under the private `.local/artifacts/hil/` archive.
 
 ## Current reuse and verification
 
@@ -26,13 +27,13 @@ The old TF has unstable reads and is removed. Production NVMe remains attached. 
 | --- | --- | --- |
 | Mainline/Vendor FDT | Platform policy plus Rockchip FdtPlatformDxe | Mainline table verified in Shell and Linux on M6. Vendor mode tested offline. Original installer boot on M6 is Phase 1B. |
 | Setup and F12 | Board apps, EDK2 text protocols, ConSplitterDxe, GraphicsConsoleDxe, TerminalDxe and BDS | QEMU 80×25/80×50, USB HID and UART interaction passed. DEL and F12 passed over UART on M6. ESC and OsIndications timing remain open. |
-| Boot#### and device selection | UefiBootManagerLib, EFI variables, Block I/O and Simple File System | Direct EFI start, staged BootOrder, BootNext, firmware-stage persistence, dynamic media and hotplug were exercised on virt. Physical media, OS-runtime persistence and power-loss behavior remain unverified. |
+| Boot#### and device selection | UefiBootManagerLib, EFI variables, Block I/O and Simple File System | Direct EFI start, staged BootOrder, BootNext, firmware-stage persistence, dynamic media and hotplug were exercised on virt. Real NVMe fallback and firmware-stage persistence passed. Linux runtime writes were session-only in the cold-boot test. |
 | Shell | Existing ShellPkg and firmware volume lookup | The exact embedded binary ran from both UI entry points with USB HID and from Tools with serial input. Tools and F12 both launched the embedded Shell on M6. |
 | CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Setup reports four SMBIOS cores while Linux brought eight online. RTC time was invalid. Clock, regulator and RTC retention tests remain open. |
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. USB roles and Linux driver behavior await board checks. |
 | Boot Logo | Existing FriendlyElec HII image, Platform Logo, GOP, BootLogoLib and BootLogo2 | Validated user BMP import, storage, splash, fallback and UART management on virt. Physical firmware media, HDMI and OS handoff await board testing. |
 | iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. Native M6 GMAC1, physical link, DHCP server interoperability and iVentoy remain hardware acceptance. |
-| Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core and Desktop boot without NVMe on virt. Desktop eMMC starts in the shell and can launch XFCE. Board GPT verified. Native Recovery launch and display remain open. |
+| Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core and Desktop boot without NVMe on virt. Desktop eMMC starts in the shell and can launch XFCE. Verified on M6 over UART and HDMI, including XFCE and GParted with NVMe physically absent. |
 | Recovery builds | Debian ARM64 mmdebstrap, GRUB, Live Boot, Mac HVF and a native Debian entry point | Desktop no-cache, Core Snapshot and cached Desktop builds completed. The [build guide](recovery/docs/BUILD.md) documents public inputs and Git-tracked package records. |
 | Network TTY and Secure Boot | Existing network, console and security foundations | Optional native TCP/Web TTY after Recovery. Reliable updating precedes production storage hiding and Runtime MMC. |
 
