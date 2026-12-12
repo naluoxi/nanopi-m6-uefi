@@ -29,3 +29,40 @@ The Debian 13.8 ARM64 netinst test used a disposable NVMe containing a previous 
 To complete the unmodified installer, use Change debconf priority → low, repeat Install the GRUB boot loader, accept copying to the removable media location, decline updating NVRAM, then Finish the installation. This invoked grub-install with --force-extra-removable and --no-nvram. No custom installer or manual boot entry was used. Debian security upgraded 6.12.117 to 6.12.121 during installation.
 
 After media ejection the first automatic boot used BootCurrent 0004, EFI Default on the new ESP. A new shim option appeared during preboot, consistent with EFI fallback registration. Three unattended cold boots used 0011 with identical BootOrder. The previous 0010 and the production drive entry were retained. The network-first test reached Debian network GRUB with native PXEv4 and again with iPXE Auto. No network reinstall. With all slots disabled, explicit BootNext reached PXEv4 once, then Setup opened with BootNext absent. F9 restored defaults. F11 entered Recovery and the recovery partition hashes matched the deployed baseline.
+
+## Phase 5.4 · Runtime Boot Variable Compatibility
+
+Setup → Boot → Runtime Boot Compatibility is enabled by default. F9 stages
+that default. Save before leaving Setup. A missing preference enables it.
+A malformed preference or a failed lookup other than not-found denies it.
+M6BootCompatibility is a one-byte NV + BS preference under the board GUID.
+
+This deliberately departs from UEFI nonvolatile semantics. After ExitBootServices,
+only BootOrder and Boot0000 through BootFFFF (uppercase hexadecimal) in
+EFI_GLOBAL_VARIABLE may be edited in the **current boot's RAM cache** as
+NV + BS + RT. Success reports a real change in the session view, with no
+durability guarantee. An installer may read its new entry immediately.
+On reset all such creations, edits, reorderings and deletions disappear,
+including removal of old entries. Use Setup or Shell before ExitBootServices
+to change persistent order. Disabled rejects all runtime NV writes. Neither
+mode allows runtime persistent writes to BootNext, OsIndications or security
+keys. Do not rely on efibootmgr for next-boot changes, systemd firmware-setup
+or OS key enrollment. No emulated success for those operations.
+
+The build stages the pinned VariableRuntimeDxe for M6 only. UpdateVariable
+checks both the request and the old record, including zero-attribute deletion.
+EDK2 still processes variable policy, attributes, append, runtime visibility,
+record sizes, quota and state transitions. Session writes address the converted
+NV cache directly with bounds checks. Runtime exhaustion requires reboot,
+not disk reclaim. The runtime FVB remains write-protected in Hidden, Visible
+and Recovery. No MMC calls, synchronization on shutdown or store migration.
+Boot services keep the same disk format and durable behavior.
+
+BDS rescans actual ESP files including vendor directory shim before GRUB.
+It does not copy an OS session's BootOrder into the policy. Discovery works
+without a removable fallback file. A user can register a selected file
+persistently in Setup. A pre-OS loader can also register an entry. A file
+seen in the picker alone does not prove registration.
+
+Run the host allowlist tests from phase5/runtime with
+`cc -std=c11 -Wall -Werror test.c -o /tmp/m6-policy && /tmp/m6-policy`.
