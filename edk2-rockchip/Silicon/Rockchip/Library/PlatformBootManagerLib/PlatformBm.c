@@ -26,6 +26,8 @@
 #include <Library/UefiLib.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 #include <Protocol/BootManagerPolicy.h>
+#include <Protocol/PartitionInfo.h>
+#include <Protocol/SimpleFileSystem.h>
 #include <Protocol/DevicePath.h>
 #include <Protocol/EsrtManagement.h>
 #include <Protocol/GraphicsOutput.h>
@@ -1214,6 +1216,120 @@ BootDiscoveryPolicyHandler (
   return EFI_SUCCESS;
 }
 
+//
+// Preserve the position of EDK2's automatic whole-disk entry after a
+// namespace replacement. Never sort BootOrder or retarget a user loader.
+// Marker matches BmIsAutoCreateBootOption in the pinned UefiBootManagerLib.
+//
+STATIC
+VOID
+RefreshNvmeSlot (
+  VOID
+  )
+{
+  STATIC CONST EFI_GUID AutoOption =
+    { 0x8108ac4e, 0x9f11, 0x4d59, { 0x85, 0x0e, 0xe2, 0x1a, 0x52, 0x2c, 0x59, 0xb2 } };
+  EFI_BOOT_MANAGER_LOAD_OPTION *Options;
+  EFI_BOOT_MANAGER_LOAD_OPTION Updated;
+  EFI_HANDLE                   *Handles;
+  EFI_DEVICE_PATH_PROTOCOL     *Path;
+  EFI_DEVICE_PATH_PROTOCOL     *Node;
+  EFI_DEVICE_PATH_PROTOCOL     *Old;
+  EFI_PARTITION_INFO_PROTOCOL     *Info;
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL               *Root;
+  EFI_FILE_PROTOCOL               *File;
+  EFI_DEVICE_PATH_PROTOCOL        *Loader;
+  EFI_STATUS                      Status;
+  UINTN                           Count;
+  UINTN                           Volumes;
+  UINTN                           I;
+  UINTN                           J;
+  UINTN                           Prefix;
+
+  Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleFileSystemProtocolGuid, NULL, &Volumes, &Handles);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  Options = EfiBootManagerGetLoadOptions (&Count, LoadOptionTypeBoot);
+  for (I = 0; (Options != NULL) && (I < Volumes); ++I) {
+    Path = DevicePathFromHandle (Handles[I]);
+    if (Path == NULL) {
+      continue;
+    }
+
+    Node = Path;
+    while (!IsDevicePathEnd (Node) &&
+           ((DevicePathType (Node) != MESSAGING_DEVICE_PATH) ||
+            (DevicePathSubType (Node) != MSG_NVME_NAMESPACE_DP))) {
+      Node = NextDevicePathNode (Node);
+    }
+
+    if (IsDevicePathEnd (Node) ||
+        (DevicePathNodeLength (Node) != sizeof (NVME_NAMESPACE_DEVICE_PATH))) {
+      continue;
+    }
+
+    // A non-ESP partition can retain an old FAT signature and boot files.
+    // Never pass the whole disk to BDS when a real GPT ESP is available.
+    Status = gBS->HandleProtocol (Handles[I], &gEfiPartitionInfoProtocolGuid, (VOID **)&Info);
+    if (EFI_ERROR (Status) || (Info->Type != PARTITION_TYPE_GPT) || !Info->System) {
+      continue;
+    }
+
+    Status = gBS->HandleProtocol (Handles[I], &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+    if (EFI_ERROR (Status) || EFI_ERROR (Fs->OpenVolume (Fs, &Root))) {
+      continue;
+    }
+
+    Status = Root->Open (Root, &File, EFI_REMOVABLE_MEDIA_FILE_NAME, EFI_FILE_MODE_READ, 0);
+    Root->Close (Root);
+    if (EFI_ERROR (Status)) {
+      continue;
+    }
+
+    File->Close (File);
+    Loader = FileDevicePath (Handles[I], EFI_REMOVABLE_MEDIA_FILE_NAME);
+    if (Loader == NULL) {
+      continue;
+    }
+
+    // Match controller and namespace ID, ignoring EUI-64 and the old ESP.
+    Prefix = (UINTN)NextDevicePathNode (Node) - (UINTN)Path - sizeof (UINT64);
+    for (J = 0; J < Count; ++J) {
+      Old = Options[J].FilePath;
+      if ((Options[J].Attributes != LOAD_OPTION_ACTIVE) ||
+          (Options[J].OptionalDataSize != sizeof (AutoOption)) ||
+          !CompareGuid ((EFI_GUID *)Options[J].OptionalData, &AutoOption) ||
+          (GetDevicePathSize (Old) < Prefix + sizeof (UINT64) + END_DEVICE_PATH_LENGTH) ||
+          (CompareMem (Old, Path, Prefix) != 0)) {
+        continue;
+      }
+
+      if ((GetDevicePathSize (Old) != GetDevicePathSize (Loader)) ||
+          (CompareMem (Old, Loader, GetDevicePathSize (Loader)) != 0)) {
+        Updated = Options[J];
+        Updated.FilePath = Loader;
+        Updated.Description = L"UEFI NVMe";
+        Status = EfiBootManagerLoadOptionToVariable (&Updated);
+        DEBUG ((DEBUG_INFO, "M6: refresh automatic NVMe Boot%04x: %r\n", Updated.OptionNumber, Status));
+      }
+      break;
+    }
+
+    FreePool (Loader);
+    if (J < Count) {
+      break;
+    }
+  }
+
+  if (Options != NULL) {
+    EfiBootManagerFreeLoadOptions (Options, Count);
+  }
+  FreePool (Handles);
+}
+
 /**
   Do the platform specific action after the console is ready
   Possible things that can be done in PlatformBootManagerAfterConsole:
@@ -1310,6 +1426,10 @@ PlatformBootManagerAfterConsole (
   //
   if (!DiscoverBeforeLogo) {
     BootDiscoveryPolicyHandler ();
+  }
+
+  if (FixedPcdGetBool (PcdNanoPiSetupUi)) {
+    RefreshNvmeSlot ();
   }
 
   //

@@ -91,6 +91,7 @@
   gRockchipMaskromResetFileGuid
 
 [Protocols]
+  gEfiPartitionInfoProtocolGuid
   gEfiSimpleTextInputExProtocolGuid
   gEdkiiNonDiscoverableDeviceProtocolGuid
   gEfiBootManagerPolicyProtocolGuid
