@@ -748,6 +748,12 @@ FvbWrite (
   UINTN       DataOffset;
 
   FlashInstance = INSTANCE_FROM_FVB_THIS (This);
+  // DiskIo is boot-only. Never acknowledge a volatile shadow as durable.
+  if (FixedPcdGetBool (PcdNanoPiSetupUi) && EfiAtRuntime () &&
+      !FlashInstance->IsSpiFlashAvailable) {
+    return EFI_WRITE_PROTECTED;
+  }
+
 
   DataOffset = GET_DATA_OFFSET (
                  FlashInstance->FvbOffset + Offset,
@@ -845,6 +851,12 @@ FvbEraseBlocks (
   UINTN                 NumOfLba;      // Number of Lba blocks to erase
 
   FlashInstance = INSTANCE_FROM_FVB_THIS (This);
+  // DiskIo is boot-only. Never acknowledge a volatile shadow as durable.
+  if (FixedPcdGetBool (PcdNanoPiSetupUi) && EfiAtRuntime () &&
+      !FlashInstance->IsSpiFlashAvailable) {
+    return EFI_WRITE_PROTECTED;
+  }
+
 
   Status = EFI_SUCCESS;
 
@@ -979,17 +991,13 @@ FvbVirtualNotifyEvent (
   // Convert SPI memory mapped region
   EfiConvertPointer (0x0, (VOID **)&mFvbDevice->RegionBaseAddress);
 
-  // Convert SPI device description
-  // EfiConvertPointer (0x0, (VOID**)&mFvbDevice->SpiDevice.Info);
-  // EfiConvertPointer (0x0, (VOID**)&mFvbDevice->SpiDevice.HostRegisterBaseAddress);
-  // EfiConvertPointer (0x0, (VOID**)&mFvbDevice->SpiDevice);
-
-  // Convert SpiFlashProtocol
-  EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->Erase);
-  EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->Write);
-  EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->Read);
-  EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->GetSize);
-  EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol);
+  if (mFvbDevice->IsSpiFlashAvailable) {
+    EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->Erase);
+    EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->Write);
+    EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->Read);
+    EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol->GetSize);
+    EfiConvertPointer (0x0, (VOID **)&mFvbDevice->SpiFlashProtocol);
+  }
 
   return;
 }

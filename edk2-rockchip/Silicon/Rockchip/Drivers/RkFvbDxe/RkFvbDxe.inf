@@ -67,6 +67,7 @@
   gRockchipFirmwareBootDeviceProtocolGuid
 
 [FixedPcd]
+  gRockchipTokenSpaceGuid.PcdNanoPiSetupUi
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableSize
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwWorkingSize
   gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareSize
