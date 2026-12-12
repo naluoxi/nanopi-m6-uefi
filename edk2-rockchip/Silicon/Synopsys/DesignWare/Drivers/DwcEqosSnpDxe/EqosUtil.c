@@ -1032,6 +1032,12 @@ EqosUpdateLink (
             ));
         }
       }
+      //
+      // The station address registers can read correctly while the receive
+      // filter still drops unicast after reset. Reapply the active address
+      // with the negotiated interface clock running.
+      //
+      EqosSetMacAddress (Eqos->Base, &Eqos->SnpMode.CurrentAddress);
     } else {
       DEBUG ((DEBUG_VERBOSE, "%a: Link is down\n", __func__));
     }
@@ -1097,6 +1103,10 @@ EqosSetRxFilters (
     PacketFilter |= GMAC_MAC_PACKET_FILTER_DBF;
   }
 
+  if ((ReceiveFilterSetting & EFI_SIMPLE_NETWORK_RECEIVE_UNICAST) != 0) {
+    EqosSetMacAddress (Eqos->Base, &Eqos->SnpMode.CurrentAddress);
+  }
+
   MmioWrite32 (Eqos->Base + GMAC_MAC_PACKET_FILTER, PacketFilter);
 
   return EFI_SUCCESS;
@@ -1139,8 +1149,8 @@ EqosSetMacAddress (
   AddrHigh |= MacAddress->Addr[5] << 8;
   AddrHigh |= GMAC_MAC_ADDRESS0_HIGH_AE;
 
-  MmioWrite32 (Base + GMAC_MAC_ADDRESS0_LOW, AddrLow);
   MmioWrite32 (Base + GMAC_MAC_ADDRESS0_HIGH, AddrHigh);
+  MmioWrite32 (Base + GMAC_MAC_ADDRESS0_LOW, AddrLow);
 }
 
 UINT32
