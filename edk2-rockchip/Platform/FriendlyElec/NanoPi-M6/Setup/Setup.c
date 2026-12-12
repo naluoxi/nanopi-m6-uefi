@@ -14,6 +14,8 @@ typedef enum {
   UsbRole, GpuPolicy, NpuPolicy, EmmcPolicy, PcieDetails,
   FdtMode,
   TableMode,
+  Slot1, Slot2, Slot3, Slot4,
+  HardPriorities, UsbPriorities, NetPriorities,
   BootOrder,
   CreateEntry,
   NextBoot,
@@ -97,8 +99,17 @@ STATIC CONST ROW mSecurity[] = {
   { L"Secure Boot state", SecureState, L"Read-only state from the standard SecureBoot EFI variable." },
 };
 
+STATIC CONST CHAR16 *CONST mClasses[] = { L"Disabled", L"Hard Disk", L"USB Device", L"Network" };
+
 STATIC CONST ROW mBoot[] = {
-  { L"Boot Manager / BootOrder", BootOrder, L"Inspect Boot#### properties and change the pending priority with F5/F6." },
+  { L"Boot Option #1", Slot1, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
+  { L"Boot Option #2", Slot2, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
+  { L"Boot Option #3", Slot3, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
+  { L"Boot Option #4", Slot4, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
+  { L"Hard Disk Boot Priorities", HardPriorities, L"F5/F6 move saved loaders and detected ESP files within this class." },
+  { L"USB Boot Priorities", UsbPriorities, L"USB disks and virtual installation media." },
+  { L"Network Boot Priorities", NetPriorities, L"Order the available UEFI network boot methods." },
+  { L"Boot Manager / BootOrder", BootOrder, L"F5/F6 edit BootOrder within each class. Class slots take precedence." },
   { L"Add EFI boot entry", CreateEntry, L"Browse an EFI file. The confirmed new entry is written immediately." },
   { L"BootNext", NextBoot, L"Stage one standard EFI boot option for a subsequent boot." },
   { L"Boot timeout (seconds)", Timeout, L"F5 decreases and F6 increases. Zero disables the BDS delay." },
@@ -174,6 +185,17 @@ RowValue (
 
   *Value = 0;
   switch (Action) {
+    case Slot1:
+    case Slot2:
+    case Slot3:
+    case Slot4:
+    {
+      M6_POLICY Policy;
+      SETTING *Item = &Setup->Settings[SettingPriority];
+      M6Decode (&Policy, Item->Pending, Item->PendingSize);
+      UnicodeSPrint (Value, 200, L"[%s]", mClasses[Policy.Slot[Action - Slot1]]);
+      break;
+    }
     case CpuLittle:
     case CpuBig01:
     case CpuBig23:
@@ -219,6 +241,33 @@ RowValue (
   }
 }
 
+STATIC VOID
+SelectClass (SETUP *Setup, UINTN Index, INTN Delta)
+{
+  M6_POLICY Policy;
+  SETTING *Item = &Setup->Settings[SettingPriority];
+  UINTN I;
+  UINTN Choice;
+  EFI_STATUS Status;
+
+  M6Decode (&Policy, Item->Pending, Item->PendingSize);
+  Choice = Delta ? (Policy.Slot[Index] + 4 + Delta) % 4 :
+           PickList (&Setup->Console, L"Boot Option Priorities", mClasses, ARRAY_SIZE (mClasses));
+  if (Choice >= ARRAY_SIZE (mClasses)) {
+    return;
+  }
+  for (I = 0; I < 4; I++) {
+    if (Choice && Policy.Slot[I] == Choice) {
+      Policy.Slot[I] = Policy.Slot[Index];
+    }
+  }
+  Policy.Slot[Index] = (UINT8)Choice;
+  Status = PendingSet (Item, sizeof (Policy), &Policy);
+  if (EFI_ERROR (Status)) {
+    StatusMessage (&Setup->Console, L"Cannot edit priority", Status);
+  }
+}
+
 STATIC
 VOID
 Adjust (
@@ -232,6 +281,12 @@ Adjust (
   EFI_STATUS Status;
 
   switch (Action) {
+    case Slot1:
+    case Slot2:
+    case Slot3:
+    case Slot4:
+      SelectClass (Setup, Action - Slot1, Increase ? 1 : -1);
+      return;
     case Timeout:
       Seconds = (UINT16)SettingNumber (Setup, SettingTimeout);
       Seconds = MIN (Seconds, 60);
@@ -318,6 +373,17 @@ RunAction (
     case FdtMode:
     case TableMode:
       Adjust (Setup, Action, TRUE);
+      break;
+    case Slot1:
+    case Slot2:
+    case Slot3:
+    case Slot4:
+      SelectClass (Setup, Action - Slot1, 0);
+      break;
+    case HardPriorities:
+    case UsbPriorities:
+    case NetPriorities:
+      Priorities (Setup, Action - HardPriorities + DiskGroup);
       break;
     case BootOrder:
       BootItems (Setup, PickManage);

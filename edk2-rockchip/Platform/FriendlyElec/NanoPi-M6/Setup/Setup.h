@@ -8,6 +8,7 @@
 
 #include <Uefi.h>
 #include <M6Settings.h>
+#include "Policy.h"
 #include <Library/M6LogoLib.h>
 #include <Guid/GlobalVariable.h>
 #include <Library/BaseLib.h>
@@ -46,6 +47,7 @@ typedef enum {
   SettingLogo,
   SettingNetwork,
   SettingNativeNetwork,
+  SettingPriority,
   SettingCount
 } SETTING_ID;
 
@@ -100,6 +102,7 @@ EFI_STATUS SettingsSave (IN OUT SETUP *Setup);
 EFI_STATUS SettingsDiscard (IN OUT SETUP *Setup);
 EFI_STATUS SettingsDefaults (IN OUT SETUP *Setup);
 
+VOID Priorities (SETUP *Setup, UINTN Group);
 VOID BootItems (IN OUT SETUP *Setup, IN PICK_MODE Mode);
 VOID ShowStorage (IN OUT SETUP *Setup);
 typedef struct {

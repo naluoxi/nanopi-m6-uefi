@@ -5,6 +5,7 @@
 
 #include "Setup.h"
 #include "RecoveryPath.h"
+#include <Protocol/DiskInfo.h>
 
 STATIC CONST EFI_GUID mAutoOption =
   { 0x8108ac4e, 0x9f11, 0x4d59, { 0x85, 0x0e, 0xe2, 0x1a, 0x52, 0x2c, 0x59, 0xb2 } };
@@ -212,7 +213,7 @@ ShowBootDetails (
   CHAR16 Id[48];
   UINTN Size;
 
-  if (Option != NULL) {
+  if (Option != NULL && Option->OptionNumber != LoadOptionNumberUnassigned) {
     UnicodeSPrint (Id, sizeof (Id), L"Boot%04x (%s)", Option->OptionNumber,
                    (Option->Attributes & LOAD_OPTION_ACTIVE) != 0 ? L"active" : L"inactive");
   } else {
@@ -266,24 +267,6 @@ SamePath (
   UINTN Size = GetDevicePathSize (First);
 
   return Size == GetDevicePathSize (Second) && CompareMem (First, Second, Size) == 0;
-}
-
-STATIC
-BOOLEAN
-HasMediaOption (
-  IN EFI_BOOT_MANAGER_LOAD_OPTION *Options,
-  IN UINTN Count,
-  IN EFI_DEVICE_PATH_PROTOCOL *Path
-  )
-{
-  for (UINTN Index = 0; Index < Count; Index++) {
-    if (!Protected (&Options[Index]) && (Options[Index].Attributes & LOAD_OPTION_ACTIVE) != 0 &&
-        SamePath (Options[Index].FilePath, Path)) {
-      return TRUE;
-    }
-  }
-
-  return FALSE;
 }
 
 STATIC
@@ -456,6 +439,58 @@ ManageOption (
   return;
 }
 
+STATIC VOID
+CandidateLabel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Device, UINTN Size)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+  EFI_DEVICE_PATH_PROTOCOL *Rest;
+  EFI_HANDLE Handle;
+  EFI_DISK_INFO_PROTOCOL *Info;
+  CHAR16 Base[72];
+  UINT8 *Controller;
+  UINT32 Bytes = 4096;
+  UINTN I;
+  UINT32 Signature;
+  HARDDRIVE_DEVICE_PATH *Hd;
+
+  DescribeDevice (Path, NULL, Device, Size);
+  for (Node = Path; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+    if (DevicePathType (Node) != MEDIA_DEVICE_PATH || DevicePathSubType (Node) != MEDIA_HARDDRIVE_DP ||
+        DevicePathNodeLength (Node) != sizeof (*Hd)) {
+      continue;
+    }
+    Hd = (HARDDRIVE_DEVICE_PATH *)Node;
+    Signature = ReadUnaligned32 ((UINT32 *)Hd->Signature);
+    StrCpyS (Base, ARRAY_SIZE (Base), Device);
+    Rest = Path;
+    if (!EFI_ERROR (gBS->LocateDevicePath (&gEfiDiskInfoProtocolGuid, &Rest, &Handle)) &&
+        !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiDiskInfoProtocolGuid, (VOID **)&Info)) &&
+        CompareGuid (&Info->Interface, &gEfiDiskInfoNvmeInterfaceGuid)) {
+      Controller = AllocatePool (Bytes);
+      if (Controller) {
+        // Identify Controller bytes 24..63 are the space-padded model.
+        if (!EFI_ERROR (Info->Identify (Info, Controller, &Bytes)) && Bytes >= 64) {
+          for (I = 0; I < 40; I++) {
+            UINT8 C = Controller[24 + I];
+            Base[I] = C >= 32 && C < 127 ? C : ' ';
+          }
+          while (I && Base[I-1] == ' ') {
+            I--;
+          }
+          if (I) {
+            Base[I] = 0;
+          } else {
+            StrCpyS (Base, ARRAY_SIZE (Base), Device);
+          }
+        }
+        FreePool (Controller);
+      }
+    }
+    UnicodeSPrint (Device, Size, L"P%u:%08x %s", Hd->PartitionNumber, Signature, Base);
+    break;
+  }
+}
+
 VOID
 BootItems (
   IN OUT SETUP *Setup,
@@ -473,8 +508,6 @@ BootItems (
   UINTN Visible;
   UINT16 Number;
   UINTN *Mapping;
-  UINTN MediaCount = 0;
-  BOOT_MEDIA *Media = NULL;
   EFI_DEVICE_PATH_PROTOCOL *ShellPath = NULL;
   BOOLEAN ShellListed;
   CONST UINTN ShellItem = MAX_UINTN - 1;
@@ -495,8 +528,7 @@ BootItems (
     Refresh = FALSE;
     ShellListed = FALSE;
     if (Mode == PickDirect) {
-      FreeBootMedia (Media, MediaCount);
-      DiscoverBootMedia (&Media, &MediaCount);
+      EfiBootManagerConnectAll ();
       if (ShellPath != NULL) {
         FreePool (ShellPath);
         ShellPath = NULL;
@@ -509,14 +541,23 @@ BootItems (
       FindRecoveryPath (&RecoveryPath);
     }
 
-    Status = CollectOptions (Setup, &Options, &Count);
+    if (Mode == PickDirect) {
+      M6_POLICY Policy;
+      SETTING *Item = &Setup->Settings[SettingPriority];
+      SETTING *Order = &Setup->Settings[SettingOrder];
+      M6Decode (&Policy, Item->Pending, Item->PendingSize);
+      Options = M6Candidates (&Policy, AllGroups, Order->Pending, Order->PendingSize / 2, &Count);
+      Status = EFI_SUCCESS;
+    } else {
+      Status = CollectOptions (Setup, &Options, &Count);
+    }
     if (EFI_ERROR (Status)) {
       StatusMessage (Console, L"Cannot enumerate UEFI variables", Status);
       EfiBootManagerFreeLoadOptions (Options, Count);
       break;
     }
 
-    Mapping = AllocatePool ((Count + MediaCount + 3) * sizeof (*Mapping));
+    Mapping = AllocatePool ((Count + 3) * sizeof (*Mapping));
     if (Mapping == NULL) {
       EfiBootManagerFreeLoadOptions (Options, Count);
       break;
@@ -539,12 +580,6 @@ BootItems (
         if (Mode == PickDirect && IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
           ShellListed = TRUE;
         }
-      }
-    }
-
-    for (Index = 0; Index < MediaCount; Index++) {
-      if (!HasMediaOption (Options, Count, Media[Index].Path)) {
-        Mapping[Used++] = Count + Index;
       }
     }
 
@@ -589,16 +624,12 @@ BootItems (
           StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
         } else if (Index < Used && Mapping[Index] == RecoveryItem) {
           StrCpyS (Line, ARRAY_SIZE (Line), L"NanoPi System Recovery");
-        } else if (Index < Used && Mapping[Index] >= Count) {
-          UnicodeSPrint (Line, sizeof (Line), L"> %s", Media[Mapping[Index] - Count].Label);
         } else if (Index < Used) {
           Option = &Options[Mapping[Index]];
           if (Mode == PickDirect) {
-            DescribeDevice (Option->FilePath, NULL, Device, sizeof (Device));
+            CandidateLabel (Option->FilePath, Device, sizeof (Device));
             if (IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
               StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
-            } else if (Automatic (Option)) {
-              UnicodeSPrint (Line, sizeof (Line), L"%s  [Automatic]", Device);
             } else {
               UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Device);
             }
@@ -628,8 +659,6 @@ BootItems (
           ShowBootDetails (Console, NULL, ShellPath, L"UEFI Shell");
         } else if (Index == RecoveryItem) {
           ShowBootDetails (Console, NULL, RecoveryPath, L"NanoPi System Recovery");
-        } else if (Index >= Count) {
-          ShowBootDetails (Console, NULL, Media[Index - Count].Path, Media[Index - Count].Label);
         } else {
           Option = &Options[Index];
           ShowBootDetails (Console, Option, Option->FilePath, Option->Description);
@@ -658,9 +687,6 @@ BootItems (
         } else if (Mapping[Selected] == RecoveryItem) {
           StartRecovery (Setup);
           Refresh = TRUE;
-        } else if (Mapping[Selected] != MAX_UINTN) {
-          BootPath (Setup, Media[Mapping[Selected] - Count].Path, L"Removable media fallback", FALSE);
-          Refresh = TRUE;
         } else {
           BrowseEfi (Setup, Mode == PickManage);
           Refresh = TRUE;
@@ -686,11 +712,129 @@ BootItems (
     EfiBootManagerFreeLoadOptions (Options, Count);
   } while (!Done);
 
-  FreeBootMedia (Media, MediaCount);
   if (ShellPath != NULL) {
     FreePool (ShellPath);
   }
   if (RecoveryPath != NULL) {
     FreePool (RecoveryPath);
   }
+}
+
+STATIC EFI_STATUS
+SwapPriority (SETUP *Setup, UINTN Group, EFI_BOOT_MANAGER_LOAD_OPTION *List,
+              UINTN Count, UINTN From, UINTN To)
+{
+  SETTING *Item = &Setup->Settings[SettingPriority];
+  SETTING *Order = &Setup->Settings[SettingOrder];
+  UINT16 *Numbers = Order->Pending;
+  M6_POLICY Old;
+  M6_POLICY New;
+  UINTN I;
+  UINTN J;
+  UINTN N = 0;
+  UINTN A = List[From].OptionNumber;
+  UINTN B = List[To].OptionNumber;
+
+  if (A != LoadOptionNumberUnassigned && B != LoadOptionNumberUnassigned) {
+    for (I = 0; I < Order->PendingSize / 2; I++) {
+      if (Numbers[I] == A || Numbers[I] == B) {
+        Numbers[I] = Numbers[I] == A ? (UINT16)B : (UINT16)A;
+      }
+    }
+    return EFI_SUCCESS;
+  }
+
+  M6Decode (&Old, Item->Pending, Item->PendingSize);
+  New = Old;
+  ZeroMem (New.Positions, sizeof (New.Positions));
+  for (I = 0; I < Count; I++) {
+    J = I == From ? To : I == To ? From : I;
+    if (List[J].OptionNumber == LoadOptionNumberUnassigned) {
+      if (N == ARRAY_SIZE (New.Positions)) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+      New.Positions[N].Id = M6Identity (List[J].FilePath);
+      New.Positions[N].Rank = (UINT16)I;
+      New.Positions[N++].Group = (UINT16)Group;
+    }
+  }
+  for (I = 0; I < ARRAY_SIZE (Old.Positions); I++) {
+    M6_POSITION *P = &Old.Positions[I];
+    if (P->Group == 0) {
+      continue;
+    }
+    for (J = 0; J < N; J++) {
+      if (New.Positions[J].Id == P->Id && New.Positions[J].Group == P->Group) {
+        break;
+      }
+    }
+    if (J == N) {
+      if (N == ARRAY_SIZE (New.Positions)) {
+        return EFI_OUT_OF_RESOURCES;
+      }
+      New.Positions[N++] = *P;
+    }
+  }
+  return PendingSet (Item, sizeof (New), &New);
+}
+
+VOID
+Priorities (SETUP *Setup, UINTN Group)
+{
+  STATIC CONST CHAR16 *Titles[] = { L"", L"Hard Disk Boot Priorities", L"USB Boot Priorities", L"Network Boot Priorities" };
+  SETUP_CONSOLE *C = &Setup->Console;
+  SETTING *Order = &Setup->Settings[SettingOrder];
+  SETTING *Item = &Setup->Settings[SettingPriority];
+  M6_POLICY Policy;
+  UINTN Count;
+  UINTN Selected = 0;
+  UINTN First = 0;
+  UINTN Visible = C->Rows - 7;
+  UINTN I;
+  UINTN To;
+  CHAR16 Device[72];
+  CHAR16 Line[160];
+  EFI_INPUT_KEY Key;
+  EFI_STATUS Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION *List;
+  EFI_BOOT_MANAGER_LOAD_OPTION Temp;
+
+  M6Decode (&Policy, Item->Pending, Item->PendingSize);
+  EfiBootManagerConnectAll ();
+  List = M6Candidates (&Policy, Group, Order->Pending, Order->PendingSize / 2, &Count);
+  if (!List) {
+    Message (C, Titles[Group], L"No active candidates available. Class preference is retained.");
+    return;
+  }
+  for (;;) {
+    DrawFrame (C, Titles[Group], L"Up/Down Select   F5/F6 Move   Enter Details   Esc Back");
+    for (I = First; I < MIN (Count, First + Visible); I++) {
+      CandidateLabel (List[I].FilePath, Device, sizeof (Device));
+      UnicodeSPrint (Line, sizeof (Line), L"#%u  %s  [%s] %s", I+1, List[I].Description, Device,
+                     List[I].OptionNumber == LoadOptionNumberUnassigned ? L"Detected" : L"Saved");
+      DrawLine (C, I-First+3, 2, C->Columns-4, EFI_TEXT_ATTR (I == Selected ? EFI_WHITE : EFI_BLACK,
+                I == Selected ? EFI_BLUE : EFI_LIGHTGRAY), Line);
+    }
+    Key = ReadKey (C);
+    if (Key.ScanCode == SCAN_ESC) {
+      break;
+    }
+    if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN || Key.ScanCode == SCAN_F1) {
+      ShowBootDetails (C, &List[Selected], List[Selected].FilePath, List[Selected].Description);
+    } else if ((Key.ScanCode == SCAN_F5 && Selected) || (Key.ScanCode == SCAN_F6 && Selected+1 < Count)) {
+      To = Key.ScanCode == SCAN_F5 ? Selected-1 : Selected+1;
+      Status = SwapPriority (Setup, Group, List, Count, Selected, To);
+      if (EFI_ERROR (Status)) {
+        StatusMessage (C, L"Move failed", Status);
+      } else {
+        Temp = List[To];
+        List[To] = List[Selected];
+        List[Selected] = Temp;
+        MoveSelection (&Selected, &First, Count, Visible, To < Selected ? SCAN_UP : SCAN_DOWN);
+      }
+    } else {
+      MoveSelection (&Selected, &First, Count, Visible, Key.ScanCode);
+    }
+  }
+  EfiBootManagerFreeLoadOptions (List, Count);
 }

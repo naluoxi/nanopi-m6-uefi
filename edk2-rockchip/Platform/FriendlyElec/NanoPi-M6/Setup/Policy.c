@@ -248,6 +248,11 @@ Scan (VIEW *View, EFI_HANDLE Handle)
           StrLen (Entry->FileName) > 255) {
         continue;
       }
+      if (StrLen (Entry->FileName) == 4 && CharToUpper (Entry->FileName[0]) == 'B' &&
+          CharToUpper (Entry->FileName[1]) == 'O' && CharToUpper (Entry->FileName[2]) == 'O' &&
+          CharToUpper (Entry->FileName[3]) == 'T') {
+        continue;
+      }
       for (I = 0; I < ARRAY_SIZE (Names); I++) {
         UnicodeSPrint (File, sizeof (File), L"\\EFI\\%s\\%s", Entry->FileName, Names[I]);
         if (Application (Root, File)) {

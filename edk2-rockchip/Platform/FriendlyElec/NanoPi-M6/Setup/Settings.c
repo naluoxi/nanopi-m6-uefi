@@ -11,7 +11,7 @@
 STATIC CONST EFI_GUID mRockchipSetupGuid =
   { 0x10f41c33, 0xa468, 0x42cd, { 0x85, 0xee, 0x70, 0x43, 0x21, 0x3f, 0x73, 0xa3 } };
 
-STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME, M6_LOGO_VARIABLE, M6_NETWORK_VARIABLE, NETWORK_STACK_CONFIG_DATA_VAR_NAME };
+STATIC CONST CHAR16 *mNames[] = { L"Timeout", L"FdtCompatMode", L"ConfigTableMode", L"BootOrder", L"BootNext", M6_CPU_POLICY_NAME, M6_DEVICE_POLICY_NAME, M6_LOGO_VARIABLE, M6_NETWORK_VARIABLE, NETWORK_STACK_CONFIG_DATA_VAR_NAME, M6_POLICY_NAME };
 
 STATIC
 VOID
@@ -329,6 +329,7 @@ SettingsDefaults (
   PendingSet (&Setup->Settings[SettingLogo], 0, NULL);
   PendingSet (&Setup->Settings[SettingNetwork], 0, NULL);
   PendingSet (&Setup->Settings[SettingNativeNetwork], 0, NULL);
+  PendingSet (&Setup->Settings[SettingPriority], 0, NULL);
   Setup->RtcEdits = 0;
   return EFI_SUCCESS;
 }
