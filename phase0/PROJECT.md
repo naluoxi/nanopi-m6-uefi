@@ -15,7 +15,7 @@
 - 蓝天风格的原创建议界面采用标准 UEFI 文本协议。Main 查看硬件、日期与时间，Advanced 配置 CPU、USB、PCIe 和设备树，Security 管理设置密码及 Secure Boot，Boot 管理启动项与超时，Tools 提供 Logo、Shell、更新与诊断，Exit 保存、放弃、恢复默认。所有菜单选项关联有实际效果的设置。DEL Setup、F12 一次性启动、F11 Recovery、ESC 取消 Logo 并查看日志、F9 恢复默认、F10 保存退出。
 - CPU 核心簇支持节能、默认、性能与上限设置，区分固件频率、SCMI 与 Linux OPP。USB Host/Device、PCIe 参数、GPU/NPU 开关、温度可见性按真实驱动验证。RTC 支持 GetTime/SetTime，验证备用电源，评估校时与失效回退。
 - Logo 在 Setup 中从 U 盘选取、预览、导入、禁用或恢复。持久化使用独立受限资源区。网络控制台与本地、UART 控制台共享同一 TUI、操作和存储，浏览器负责终端显示和输入。依次评估 EDK2 网络 TCP TTY、外部 WebSocket 网关、原生 Web TTY、安全认证和会话管理。
-- eMMC 包含 Rockchip 引导组件、EDK2、Variable Store、设置、Logo、恢复系统和启动记录。NVMe 保持标准 GPT、ESP 及用户系统。TF 正常空置，承担开发和紧急恢复功能。
+- eMMC 是正式启动介质，承载 Rockchip 引导组件、EDK2、Variable Store、设置、Logo、恢复系统和启动记录。NVMe 承载操作系统和业务数据。TF 正常空置，用于固件实验和独立灾难恢复。救援 TF 可以采用已验证可刷写 eMMC 的 U-Boot，完整 Linux 作为可选项。
 - [System Recovery](../recovery/docs/DESIGN.md) 使用独立 Debian ARM64 内核、initramfs 与 SquashFS + tmpfs OverlayFS，从 eMMC、标准 Live ISO 或 iPXE 启动。提供本地和 UART Shell、公钥 SSH、可选 XFCE、SMART、存储及 EFI 修复和备份恢复工具。拔掉 NVMe 仍能启动。正常系统安装继续走独立的原版 ISO 或 iPXE 路径。
 - 恢复策略使用持久化失败计数、成功标记、硬件 Watchdog、启动超时与 panic 重启。失败超过阈值进入 Recovery，可手动清除。设计时保留成功标记写入失败时的退出路径，避免重现旧 A/B 计数耗尽。
 - Runtime MMC 研究延后。关注 ExitBootServices、Runtime MMIO、VA 转换、时钟/复位/电源域/DMA、内存所有权、FTW 和掉电一致性，对比 Runtime MMC、OP-TEE、Standalone MM、RPMB。Development 中 Linux 可见固件介质并支持维护，Production 中固件持有控制器并提供标准 Runtime Services，Recovery 可重新开放。控制器所有权在启动前确定，DT 隐藏仅影响常规枚举。先验收独立恢复和更新，再考虑 Production 隐藏。
@@ -35,6 +35,7 @@
 | 3A.3 | [内嵌 iPXE](../phase3a/IPXE.md)、EDK2 原生栈开关、启动网络策略与隔离环境验收 |
 | 4A | [独立 Recovery](../recovery/docs/DESIGN.md)、F11 启动、ARM64 Live ISO 与 iPXE |
 | 4A.1 | Mac HVF 一键构建、原生 Debian ARM64、Snapshot 与 Desktop eMMC 离线验收，见 [构建说明](../recovery/docs/BUILD.md) |
+| HIL.0 | 现有启动链、UART、HDMI、插座冷启动和 SSH 已通过实机验收，独立恢复介质待验 |
 | 4B | 获得实机授权后按 [部署与验收](../recovery/docs/DEPLOY.md) 验证 eMMC 独立恢复 |
 | 5 | 独立固件和 Recovery 更新，评估可靠更新及回滚 |
 | 6 | Watchdog、成功标记和故障回退 |
@@ -44,11 +45,11 @@
 
 ## 现场验收前置条件
 
-Mac 管理源码、产物和 HIL 调度。PVE 的专用 Linux 环境交叉编译。实机通过 SSH 只读检查，未来用网页 PicoKVM 观察 HDMI 和键盘交互，不假设提供 API。米家智能插座 2 Wi-Fi 优先研究 Python 直接控制，OpenVPN 用于异地接入。UART 3.3 V、1500000 8N1，用于早期日志，拆散热外壳期间避免持续重负载。板子刷写、重启、断电由单一执行者串行管理。
+Mac 管理源码、产物和 HIL 调度。PVE 的专用 Linux 环境交叉编译。实机主交互走 UART 3.3 V、1500000 8N1，进入 Linux 后用 SSH 管理。PicoKVM 通过网页观察 HDMI，HID 线因 VBUS 回供保持断开。实机冷启动已通过 Python 控制米家插座完成。真正断电前物理隔离可能回供的 USB 线。拆散热外壳期间避免持续重负载。板子刷写、重启、断电由单一执行者串行管理。
 
-Phase 1 的首个里程碑是确定 V1 板树、必要的驱动/配置和固件 FDT 交付路径。先做离线 DTS 差异及 dt-schema 编译验证，再在备用卡、读卡器、串口、HDMI/PicoKVM 和独立安装盘就位并获许可时做冷启动。先验证设备枚举和原版安装器到达安装盘选择，再以独立可写 NVMe 完成安装、拔 U 盘、重启和官方仓库更新。原生产 NVMe 数据及现用卡不作为首轮试验介质。记录 RTC 后备电源、PCB 丝印、eMMC 型号和已知良好的恢复介质。第一轮实机结果应能用明确的证据区分固件、安装器和内核失败。
+Phase 1 的首个里程碑是确定 V1 板树、必要的驱动/配置和固件 FDT 交付路径。完成离线 DTS 差异及 dt-schema 编译验证后，在低层恢复路径、串口、HDMI/PicoKVM 和独立安装盘就位并获许可时做冷启动。先验证设备枚举和原版安装器到达安装盘选择，再以独立可写 NVMe 完成安装、拔 U 盘、重启和官方仓库更新。原生产 NVMe 数据及现用卡不作为首轮试验介质。记录 RTC 后备电源、PCB 丝印、eMMC 型号和已知良好的恢复介质。第一轮实机结果应能用明确的证据区分固件、安装器和内核失败。
 
-Phase 1 的源码子任务从三方树开始。将固件的 Vendor DTB、原板运行 FDT 和 Linus V1 DTS 的节点属性做逐项对照，记录与原理图及 BSP 一致的事实。将 Mainline DTB 以独立 INF 装入 M6 FV，并审计 `PlatformGetDtbFileGuid`、默认模式和 FdtPlatformDxe 的修订路径。在备用卡上优先验证 NVMe/供电、USB Host、安装器控制台、中断/存储和有线网络。用安装器自己的内核及设备枚举证据判断后续要调整的是固件 FDT、发行版配置还是版本范围。
+Phase 1 的源码子任务从三方树开始。将固件的 Vendor DTB、原板运行 FDT 和 Linus V1 DTS 的节点属性做逐项对照，记录与原理图及 BSP 一致的事实。将 Mainline DTB 以独立 INF 装入 M6 FV，并审计 `PlatformGetDtbFileGuid`、默认模式和 FdtPlatformDxe 的修订路径。在获准的试验启动介质上优先验证 NVMe/供电、USB Host、安装器控制台、中断/存储和有线网络。用安装器自己的内核及设备枚举证据判断后续要调整的是固件 FDT、发行版配置还是版本范围。
 
 Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板上验收方案](../phase1a/PHASE1B.md)。
 

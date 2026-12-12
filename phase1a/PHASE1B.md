@@ -1,6 +1,6 @@
 # Phase 1B 实机验收与恢复方案
 
-此方案待 Phase 1A 验收和现场条件齐备后执行。先备妥读卡器、两张健康 TF、UART（3.3 V，1.5 Mbaud）、HDMI/PicoKVM、供电控制、独立可擦 NVMe 和装有原版 ISO 的 USB。原工作系统 NVMe 在安装试验前物理移除并贴签，已读异常的现用 TF 留作历史，原始归档和校验文件保存在 Mac。先确认故障时能关机、换卡、进入 Shell 或回到旧链。
+本方案在取得实机授权、独立恢复路径和隔离试验盘后执行。现阶段默认通过 UART（3.3 V，1.5 Mbaud）操作，PicoKVM 仅观察 HDMI，HID 线保持断开。按 [本轮实机顺序](../NEXT-SESSION.md) 可在验证 MaskROM 或其他可用底层回退后先验收 eMMC。以下涉及两张 TF 的步骤用于备用卡就位后的对照试验；使用 eMMC 时记录实测介质身份并采用已验证的独立回退路径。原工作系统 NVMe 在安装试验前物理移除并贴签。现用 TF 有读取异常，原始归档和校验文件保存在 Mac。
 
 1. 核对两张备用 TF 的序列、容量、整盘设备路径和离线可写性。用 Phase 0 已归档的已知上游发布镜像制作一张对照 TF，以 Phase 1A 实验镜像制作另一张。分别离线读回后，按该镜像的准确字节长度核对 SHA-256，并检查 GPT 起点、IDB 和 FIT。新 TF 使用空白变量区。是否保留其他分区，按 Phase 0 备份布局记录。任何磁盘命令都以序列和大小选定备用介质，先确认现用 TF 与生产 NVMe 均已脱离。
 2. 对照 TF 与实验 TF 分开冷启动，保存完整 UART、HDMI、固件版本、Boot Manager 画面及冷启动次数。通过 ESC/现有 Boot Manager 或 F1 Shell 检查 USB 和 NVMe 的 Block I/O，`map -r` 检查 FAT ESP，区分 UEFI 不能枚举和 Linux 接手后不能枚举。至少交叉一个 USB 2.0 和一个 USB 3.0 端口。
