@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | 0 | Accepted offline | Upstream v1.1 pinned, complete baseline build, layout and offline provenance checked. |
 | 1A | Accepted offline | NanoPi M6 V1 Mainline and Vendor DT payloads, default FDT publication and installer audit. |
-| 1B | Partial board coverage | Mainline FDT reached Linux. Pending original ARM64 ISO, NVMe install and distribution kernel upgrade. |
+| 1B | Partial board coverage | Mainline FDT reached Linux. Five original ARM64 ISOs reached installer UI. Pending clean installation on a spare disk and distribution kernel upgrade. |
 | 2A | Accepted offline | Six-tab text Setup, Boot#### management, one-time picker and board BDS integration. |
 | 2A.1 | Accepted offline | Layout, text modes, USB hotplug rescan, EFI file browser and interactive acceptance of the production UEFI Shell. |
 | 2B | Partial board coverage | HDMI, UART, DEL, F12, USB input and enumeration exercised. HID across resets and variable durability need more testing. |
@@ -18,9 +18,10 @@
 | HIL.2 | Accepted on the board | Phase 4A RELEASE verified after writing to eMMC. Two cold starts without TF, Setup, F12, Shell, Mainline FDT and one-shot NVMe Debian read-only shell. |
 | HIL.5A | Board tested before NVMe resize | Desktop eMMC partitions verified by direct readback. Cold F11 without NVMe, Tools, F12, Mainline FDT, tmpfs overlay, wired SSH, HDMI, XFCE and GParted passed. With NVMe present neither partition was automatically mounted and Linux reported zero sectors written or discarded. |
 | HIL.2.1 | Board migration complete | Offline ext4 shrink, dedicated 512 MiB NVMe ESP, Debian arm64 GRUB, standard fallback and firmware-created Debian entry. Verified automatic return from F11, root and ESP mounts, SSH and Docker. |
-| HIL.3 | Board tests completed, awaiting review | [Setup, SMBIOS, RTC, FDT and boot logo](phase3a/HIL3.md). Local fixes on top of Phase 4A. |
+| HIL.3 | Accepted on board | [Setup, SMBIOS, RTC, FDT and boot logo](phase3a/HIL3.md). Local fixes on top of Phase 4A. |
+| HIL.4 | Installer UI passed, network partial | [Official ARM64 media and network boot](hil/STANDARD-ARM64.md). No new installation or post-installation cold boot tested. |
 
-The unreliable TF remains removed. eMMC hosts the HIL.3 firmware and independent Desktop Recovery. The production NVMe hosts Debian including its own ESP, GRUB, kernel and initramfs. No external DTB is loaded. A Linux-created EFI entry disappeared after power-off. The Shell-created entry survived cold boot. See [handoff](NEXT-SESSION.md) for details. Hardware evidence and the sensitive offline disk backup stay under the private `.local/artifacts/hil/` archive.
+The unreliable TF remains removed. eMMC hosts the HIL.4 GMAC fix on top of HIL.3 and independent Desktop Recovery. The production NVMe hosts Debian including its own ESP, GRUB, kernel and initramfs. No external DTB is loaded. A Linux-created EFI entry disappeared after power-off. The Shell-created entry survived cold boot. See [handoff](NEXT-SESSION.md) for details. Hardware evidence and the sensitive offline disk backup stay under the private `.local/artifacts/hil/` archive.
 
 ## Current reuse and verification
 
@@ -33,7 +34,7 @@ The unreliable TF remains removed. eMMC hosts the HIL.3 firmware and independent
 | CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Board reports eight cores after the SMBIOS fix. Three SCMI domains, profile persistence and UTC edits passed. No battery attached, time invalid after loss of power. |
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. OTG restored the UDC. Host is the default. GPU and NPU disable/restore verified. |
 | Boot Logo | Existing FriendlyElec HII image, Platform Logo, GOP, BootLogoLib and BootLogo2 | Validated user BMP import, storage, splash, fallback and UART management on virt. Real USB import, replacement, eMMC slots, deletion and cold HDMI splash verified. |
-| iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. Native M6 GMAC1, physical link, DHCP server interoperability and iVentoy remain hardware acceptance. |
+| iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. [Board evidence](hil/STANDARD-ARM64.md) covers GMAC1, DHCP discovery, the Debian EFI first stage, HTTP installer and network Recovery. Board HTTPS remains unverified. iVentoy was dropped. |
 | Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core and Desktop boot without NVMe on virt. Desktop eMMC starts in the shell and can launch XFCE. Verified on M6 over UART and HDMI, including XFCE and GParted with NVMe physically absent. |
 | Recovery builds | Debian ARM64 mmdebstrap, GRUB, Live Boot, Mac HVF and a native Debian entry point | Desktop no-cache, Core Snapshot and cached Desktop builds completed. The [build guide](recovery/docs/BUILD.md) documents public inputs and Git-tracked package records. |
 | Network TTY and Secure Boot | Existing network, console and security foundations | Optional native TCP/Web TTY after Recovery. Reliable updating precedes production storage hiding and Runtime MMC. |
