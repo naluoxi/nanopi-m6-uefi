@@ -2,9 +2,10 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| 5 | Partial hardware validation | [eMMC visibility, Runtime write protection and GPT fallback](hil/RUNTIME-EFI.md). Clock ownership blocks durable Runtime storage and the installation rerun. |
 | 0 | Accepted offline | Upstream v1.1 pinned, complete baseline build, layout and offline provenance checked. |
 | 1A | Accepted offline | NanoPi M6 V1 Mainline and Vendor DT payloads, default FDT publication and installer audit. |
-| 1B | Partial board coverage | Mainline FDT reached Linux. Five original ARM64 ISOs reached installer UI. Pending clean installation on a spare disk and distribution kernel upgrade. |
+| 1B | Partial board coverage | Mainline FDT reached Linux. Five original ARM64 ISOs reached installer UI. HIL.4.2 installed Ubuntu and Debian on a spare disk with installer kernel updates. Both needed initial fallback selection. |
 | 2A | Accepted offline | Six-tab text Setup, Boot#### management, one-time picker and board BDS integration. |
 | 2A.1 | Accepted offline | Layout, text modes, USB hotplug rescan, EFI file browser and interactive acceptance of the production UEFI Shell. |
 | 2B | Partial board coverage | HDMI, UART, DEL, F12, USB input and enumeration exercised. HID across resets and variable durability need more testing. |
