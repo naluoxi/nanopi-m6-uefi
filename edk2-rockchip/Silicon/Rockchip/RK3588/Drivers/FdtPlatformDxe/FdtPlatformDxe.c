@@ -8,6 +8,8 @@
  *
  **/
 
+#include <Protocol/GraphicsOutput.h>
+#include <Library/BaseMemoryLib.h>
 #include <Protocol/LoadedImage.h>
 #include <Protocol/M6RecoveryFdt.h>
 #include <Protocol/SimpleFileSystem.h>
@@ -1195,6 +1197,42 @@ NotifyLoadedImage (
   }
 }
 
+int M6DescribeDisplay (VOID *Tree, EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode);
+
+STATIC
+VOID
+EFIAPI
+M6ReadyDisplay (
+  IN EFI_EVENT Event,
+  IN VOID      *Context
+  )
+{
+  EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
+  VOID                         *Tree;
+  VOID                         *Copy;
+  UINTN                        Size;
+
+  // GOP is available after console connect. Never replace an external tree
+  // or change the Recovery application's independently published tree.
+  if ((mPlatformFdt == NULL) || (mRecoveryFdt != NULL) ||
+      EFI_ERROR (EfiGetSystemConfigurationTable (&gFdtTableGuid, &Tree)) ||
+      (Tree != mPlatformFdt) ||
+      EFI_ERROR (gBS->LocateProtocol (&gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&Gop))) {
+    return;
+  }
+
+  Size = fdt_totalsize (Tree);
+  Copy = AllocateCopyPool (Size, Tree);
+  if (Copy != NULL) {
+    if (M6DescribeDisplay (Copy, Gop->Mode) == 0) {
+      CopyMem (Tree, Copy, Size);
+      gBS->CloseEvent (Event);
+    }
+
+    FreePool (Copy);
+  }
+}
+
 STATIC
 VOID
 EFIAPI
@@ -1392,6 +1430,14 @@ FdtPlatformDxeInitialize (
   if ((PcdGet32 (PcdConfigTableMode) & CONFIG_TABLE_MODE_FDT) == 0) {
     DEBUG ((DEBUG_WARN, "FdtPlatform: FDT support is disabled by the settings.\n"));
     return FixedPcdGetBool (PcdNanoPiSetupUi) ? EFI_SUCCESS : EFI_UNSUPPORTED;
+  }
+
+  if (FixedPcdGetBool (PcdNanoPiSetupUi) &&
+      (PcdGet32 (PcdFdtCompatMode) == FDT_COMPAT_MODE_MAINLINE) &&
+      !PcdGet8 (PcdFdtForceGop)) {
+    Status = gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, M6ReadyDisplay,
+                                 NULL, &gEfiEventReadyToBootGuid, &Event);
+    ASSERT_EFI_ERROR (Status);
   }
 
   if (PcdGet8 (PcdFdtSupportOverrides)) {

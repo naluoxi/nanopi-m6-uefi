@@ -19,6 +19,7 @@
 [Sources]
   FdtPlatformDxe.c
   M6DevicePolicy.c
+  M6Display.c
 
 [Packages]
   EmbeddedPkg/EmbeddedPkg.dec
@@ -28,6 +29,7 @@
   Silicon/Rockchip/RK3588/RK3588.dec
 
 [LibraryClasses]
+  BaseMemoryLib
   BaseLib
   DebugLib
   DevicePathLib
@@ -48,6 +50,7 @@
   gEfiEventExitBootServicesGuid
 
 [Protocols]
+  gEfiGraphicsOutputProtocolGuid
   gM6RecoveryFdtProtocolGuid
   gEfiLoadedImageProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
