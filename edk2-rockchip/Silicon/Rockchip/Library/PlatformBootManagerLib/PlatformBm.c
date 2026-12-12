@@ -1237,6 +1237,8 @@ PlatformBootManagerAfterConsole (
   UINTN                         PosX;
   UINTN                         PosY;
 
+  BOOLEAN                       DiscoverBeforeLogo;
+
   EfiEventGroupSignal (&gRockchipEventPlatformBmAfterConsoleGuid);
 
   FirmwareVerLength = StrLen (PcdGetPtr (PcdFirmwareVersionString));
@@ -1253,6 +1255,14 @@ PlatformBootManagerAfterConsole (
     }
 
     Print (L"%s\n", NANOPI_BOOT_PROMPT);
+  }
+
+  // The custom BMP lives on a GPT child of the boot disk. Connect the
+  // configured devices once before LogoDxe queries that child's Disk I/O.
+  DiscoverBeforeLogo = FixedPcdGetBool (PcdNanoPiSetupUi) &&
+                       (M6LogoMode () == M6_LOGO_CUSTOM);
+  if (DiscoverBeforeLogo) {
+    BootDiscoveryPolicyHandler ();
   }
 
   //
@@ -1298,7 +1308,9 @@ PlatformBootManagerAfterConsole (
   // Connect device specified by BootDiscoverPolicy variable and
   // refresh Boot order for newly discovered boot devices
   //
-  BootDiscoveryPolicyHandler ();
+  if (!DiscoverBeforeLogo) {
+    BootDiscoveryPolicyHandler ();
+  }
 
   //
   // On ARM, there is currently no reason to use the phased capsule
