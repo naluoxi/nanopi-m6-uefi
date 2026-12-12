@@ -17,18 +17,6 @@
 #define SDRAM_OS_REG_BASE  0xFD58A208
 #define SDRAM_BANK_COUNT   2
 
-typedef enum {
-  SDRAM_DDR4    = 0,
-  SDRAM_DDR2    = 2,
-  SDRAM_DDR3    = 3,
-  SDRAM_LPDDR2  = 5,
-  SDRAM_LPDDR3  = 6,
-  SDRAM_LPDDR4  = 7,
-  SDRAM_LPDDR4X = 8,
-  SDRAM_LPDDR5  = 9,
-  SDRAM_DDR5    = 10
-} SDRAM_DDRTYPE;
-
 #define SYS_REG_DDRTYPE(x)           (((x) >> 13) & 0x7)
 #define SYS_REG_CHANNELNUM(x)        (((x) >> 12) & 0x1)
 #define SYS_REG_RANK_CH(x, c)        (((x) >> ((c) ? 27 : 11)) & 0x1)
@@ -45,6 +33,34 @@ typedef enum {
 #define SYS_REG1_CS1_ROW_CH_HI(x, c)  (((x) >> ((c) ? 6 : 4)) & 0x1)
 #define SYS_REG1_CS1_COL_CH(x, c)     (((x) >> ((c) ? 2 : 0)) & 0x3)
 #define SYS_REG1_EXTENDED_DDRTYPE(x)  (((x) >> 12) & 0x3)
+
+STATIC
+SDRAM_DDRTYPE
+DecodeDdrType (
+  IN UINT32  OsReg,
+  IN UINT32  OsReg1
+  )
+{
+  UINT32  Type;
+
+  Type = SYS_REG_DDRTYPE (OsReg);
+  if (SYS_REG1_VERSION (OsReg1) >= 3) {
+    Type |= SYS_REG1_EXTENDED_DDRTYPE (OsReg1) << 3;
+  }
+
+  return (SDRAM_DDRTYPE)Type;
+}
+
+SDRAM_DDRTYPE
+SdramGetMemoryType (
+  VOID
+  )
+{
+  return DecodeDdrType (
+           MmioRead32 (SDRAM_OS_REG_BASE),
+           MmioRead32 (SDRAM_OS_REG_BASE + 4)
+           );
+}
 
 UINT64
 SdramGetMemorySize (
@@ -74,10 +90,7 @@ SdramGetMemorySize (
 
     Version = SYS_REG1_VERSION (OsReg1);
 
-    DdrType = SYS_REG_DDRTYPE (OsReg);
-    if (Version >= 3) {
-      DdrType |= SYS_REG1_EXTENDED_DDRTYPE (OsReg1) << 3;
-    }
+    DdrType = DecodeDdrType (OsReg, OsReg1);
 
     ChNum = 1 + SYS_REG_CHANNELNUM (OsReg);
 

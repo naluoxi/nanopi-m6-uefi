@@ -283,9 +283,9 @@ SMBIOS_TABLE_TYPE4  mProcessorInfoType4 = {
   },
   3,                    // ProcessorVersion String;
   {     // Voltage;
-    1,  // ProcessorVoltageCapability5V        :1;
-    1,  // ProcessorVoltageCapability3_3V      :1;
-    1,  // ProcessorVoltageCapability2_9V      :1;
+    0,  // ProcessorVoltageCapability5V        :1;
+    0,  // ProcessorVoltageCapability3_3V      :1;
+    0,  // ProcessorVoltageCapability2_9V      :1;
     0,  // ProcessorVoltageCapabilityReserved  :1; ///< Bit 3, must be zero.
     0,  // ProcessorVoltageReserved            :3; ///< Bits 4-6, must be zero.
     0   // ProcessorVoltageIndicateLegacy      :1;
@@ -301,9 +301,9 @@ SMBIOS_TABLE_TYPE4  mProcessorInfoType4 = {
   0,                      // SerialNumber;
   0,                      // AssetTag;
   0,                      // PartNumber;
-  4,                      // CoreCount;
-  4,                      // EnabledCoreCount;
-  4,                      // ThreadCount;
+  0,                      // CoreCount;
+  0,                      // EnabledCoreCount;
+  0,                      // ThreadCount;
   0x6C,                   // ProcessorCharacteristics; ///< The enumeration value from PROCESSOR_CHARACTERISTIC_FLAGS
   // ProcessorReserved1              :1;
   // ProcessorUnknown                :1;
@@ -550,7 +550,7 @@ SMBIOS_TABLE_TYPE17  mMemDevInfoType17 = {
   0,                    // DeviceSet;
   1,                    // DeviceLocator String
   0,                    // BankLocator String
-  MemoryTypeLpddr4,     // MemoryType;                     ///< The enumeration value from MEMORY_DEVICE_TYPE.
+  MemoryTypeUnknown,     // MemoryType;                     ///< The enumeration value from MEMORY_DEVICE_TYPE.
   {     // TypeDetail;
     0,  // Reserved        :1;
     0,  // Other           :1;
@@ -1019,7 +1019,8 @@ ProcessorInfoUpdateSmbiosType4 (
   mProcessorInfoType4.ThreadCount2      = (UINT8)MaxCpus;
 
   Rate                             = ProcessorGetRate ();
-  mProcessorInfoType4.MaxSpeed     = Rate / 1000000;
+  // The sampled little-cluster rate is not a package limit.
+  mProcessorInfoType4.MaxSpeed     = 0;
   mProcessorInfoType4.CurrentSpeed = Rate / 1000000;
 
   AsciiStrCpyS (mCpuName, sizeof (mCpuName), (CHAR8 *)PcdGetPtr (PcdProcessorName));
@@ -1115,6 +1116,19 @@ MemDevInfoUpdateSmbiosType17 (
   VOID
   )
 {
+  switch (SdramGetMemoryType ()) {
+    case SDRAM_LPDDR5:
+      mMemDevInfoType17.MemoryType = MemoryTypeLpddr5;
+      break;
+    case SDRAM_LPDDR4:
+    case SDRAM_LPDDR4X:
+      mMemDevInfoType17.MemoryType = MemoryTypeLpddr4;
+      break;
+    default:
+      mMemDevInfoType17.MemoryType = MemoryTypeUnknown;
+      break;
+  }
+
   AsciiStrCpyS (mMemDevInfoVendor, sizeof (mMemDevInfoVendor), (CHAR8 *)PcdGetPtr (PcdMemoryVendorName));
 
   LogSmbiosData ((EFI_SMBIOS_TABLE_HEADER *)&mMemDevInfoType17, mMemDevInfoType17Strings, NULL);
@@ -1172,7 +1186,7 @@ PlatformSmbiosDriverEntryPoint (
 
   CacheInfoUpdateSmbiosType7 (); // Add Type 7 first to get Cache handle for use in Type 4
 
-  ProcessorInfoUpdateSmbiosType4 (4);   // One example for creating and updating
+  ProcessorInfoUpdateSmbiosType4 (PcdGet32 (PcdCoreCount));
 
   SysSlotInfoUpdateSmbiosType9 ();
 
