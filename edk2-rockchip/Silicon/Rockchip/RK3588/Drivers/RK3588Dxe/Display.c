@@ -201,6 +201,15 @@ ResetKeyHandler (
   IN EFI_KEY_DATA  *KeyData
   )
 {
+  // Serial terminals may match the scan code without reporting modifiers.
+  // Never reset display variables or reboot on Setup's unmodified F6.
+  if ((KeyData->Key.ScanCode != SCAN_F6) ||
+      (KeyData->KeyState.KeyShiftState != (EFI_SHIFT_STATE_VALID |
+                                           EFI_LEFT_CONTROL_PRESSED |
+                                           EFI_LEFT_SHIFT_PRESSED))) {
+    return EFI_SUCCESS;
+  }
+
   DEBUG ((DEBUG_INFO, "Display reset key pressed - restoring default settings.\n"));
 
   InitializeDisplayVariables (TRUE);
