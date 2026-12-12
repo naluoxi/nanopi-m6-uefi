@@ -18,7 +18,7 @@
 - eMMC 是正式启动介质，承载 Rockchip 引导组件、EDK2、Variable Store、设置、Logo、恢复系统和启动记录。NVMe 承载操作系统和业务数据。TF 正常空置，用于固件实验和独立灾难恢复。救援 TF 可以采用已验证可刷写 eMMC 的 U-Boot，完整 Linux 作为可选项。
 - [System Recovery](../recovery/docs/DESIGN.md) 使用独立 Debian ARM64 内核、initramfs 与 SquashFS + tmpfs OverlayFS，从 eMMC、标准 Live ISO 或 iPXE 启动。提供本地和 UART Shell、公钥 SSH、可选 XFCE、SMART、存储及 EFI 修复和备份恢复工具。拔掉 NVMe 仍能启动。正常系统安装继续走独立的原版 ISO 或 iPXE 路径。
 - 恢复策略使用持久化失败计数、成功标记、硬件 Watchdog、启动超时与 panic 重启。失败超过阈值进入 Recovery，可手动清除。设计时保留成功标记写入失败时的退出路径，避免重现旧 A/B 计数耗尽。
-- Runtime MMC 研究延后。关注 ExitBootServices、Runtime MMIO、VA 转换、时钟/复位/电源域/DMA、内存所有权、FTW 和掉电一致性，对比 Runtime MMC、OP-TEE、Standalone MM、RPMB。Development 中 Linux 可见固件介质并支持维护，Production 中固件持有控制器并提供标准 Runtime Services，Recovery 可重新开放。控制器所有权在启动前确定，DT 隐藏仅影响常规枚举。先验收独立恢复和更新，再考虑 Production 隐藏。
+- 当前版本冻结 Runtime MMC。固件阶段保留持久化，Runtime 对非易失修改返回写保护。见 [Boot Manager](../phase5/README.md)。长期研究关注 ExitBootServices、Runtime MMIO、VA 转换、时钟/复位/电源域/DMA、内存所有权、FTW 和掉电一致性，对比 Runtime MMC、OP-TEE、Standalone MM、RPMB。Development 中 Linux 可见固件介质并支持维护，Production 中固件持有控制器并提供标准 Runtime Services，Recovery 可重新开放。控制器所有权在启动前确定，DT 隐藏仅影响常规枚举。先验收独立恢复和更新，再考虑 Production 隐藏。
 - UEFI Secure Boot 负责 PK/KEK/db/dbx 和 EFI 签名策略，设置密码控制 UI 访问。SoC 的 OTP/eFuse 和硬件 Secure Boot 另属不可逆安全配置。固件更新从 U 盘和 Recovery 开始，验证身份、完整性及配置保留，评估 Golden Firmware、Capsule、FMP 和 fwupd。
 
 ## 路线与依赖
@@ -39,7 +39,7 @@
 | 4B | 获得实机授权后按 [部署与验收](../recovery/docs/DEPLOY.md) 验证 eMMC 独立恢复 |
 | 5 | 独立固件和 Recovery 更新，评估可靠更新及回滚 |
 | 6 | Watchdog、成功标记和故障回退 |
-| 7 | Runtime MMC 与操作系统变量持久化 |
+| 长期研究 | Runtime MMC 与操作系统变量持久化，当前版本冻结 |
 | 8 | 生产介质隐藏、Secure Boot 和最终验收 |
 | 可选 | EDK2 原生 TCP / Web TTY。Recovery 优先使用标准 SSH |
 

@@ -2,7 +2,7 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
-| 5 | Partial hardware validation | [eMMC visibility, Runtime write protection and GPT fallback](hil/RUNTIME-EFI.md). Clock ownership blocks durable Runtime storage and the installation rerun. |
+| 5 | Board tested with installer caveat | [Two-level boot policy](phase5/README.md), eMMC Hidden with F11 override and [Runtime write protection](hil/RUNTIME-EFI.md). Debian 13.8 default NVRAM registration failed. Official installer fallback and no-NVRAM selections completed the install. First reboot and three cold boots passed. |
 | 0 | Accepted offline | Upstream v1.1 pinned, complete baseline build, layout and offline provenance checked. |
 | 1A | Accepted offline | NanoPi M6 V1 Mainline and Vendor DT payloads, default FDT publication and installer audit. |
 | 1B | Partial board coverage | Mainline FDT reached Linux. Five original ARM64 ISOs reached installer UI. HIL.4.2 installed Ubuntu and Debian on a spare disk with installer kernel updates. Both needed initial fallback selection. |
@@ -30,7 +30,7 @@ The unreliable TF remains removed. eMMC hosts the HIL.4 GMAC fix on top of HIL.3
 | --- | --- | --- |
 | Mainline/Vendor FDT | Platform policy plus Rockchip FdtPlatformDxe | Mainline table verified in Shell and Linux on M6. Vendor mode confirmed in Setup, F11 uses Mainline. Original installer boot on M6 is Phase 1B. |
 | Setup and F12 | Board apps, EDK2 text protocols, ConSplitterDxe, GraphicsConsoleDxe, TerminalDxe and BDS | QEMU 80×25/80×50, USB HID and UART interaction passed. DEL and F12 passed over UART and HID on M6. ESC and OsIndications timing remain open. |
-| Boot#### and device selection | UefiBootManagerLib, EFI variables, Block I/O and Simple File System | Direct EFI start, staged BootOrder, BootNext, firmware-stage persistence, dynamic media and hotplug were exercised on virt. Real NVMe fallback, temporary option lifecycle, ordering and one-shot Recovery passed. Linux runtime writes were session-only in the cold-boot test. |
+| Boot#### and device selection | UefiBootManagerLib, BootOrder, BootNext, device paths and ESP discovery | M6 BDS and F12 share a class policy. Hardware verified network priority, disabled slots, BootNext and a replacement ESP. Multiple disks and ESPs tested on HVF. Runtime nonvolatile writes are unsupported. |
 | Shell | Existing ShellPkg and firmware volume lookup | The exact embedded binary ran from both UI entry points with USB HID and from Tools with serial input. Tools and F12 both launched the embedded Shell on M6. |
 | CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Board reports eight cores after the SMBIOS fix. Three SCMI domains, profile persistence and UTC edits passed. No battery attached, time invalid after loss of power. |
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. OTG restored the UDC. Host is the default. GPU and NPU disable/restore verified. |
@@ -38,6 +38,6 @@ The unreliable TF remains removed. eMMC hosts the HIL.4 GMAC fix on top of HIL.3
 | iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. [Board evidence](hil/STANDARD-ARM64.md) covers GMAC1, DHCP discovery, the Debian EFI first stage, HTTP installer and network Recovery. Board HTTPS remains unverified. iVentoy was dropped. |
 | Recovery | Linux EFI Stub through GRUB, Debian live-boot, UefiBootManagerLib and scoped board FDT | Core and Desktop boot without NVMe on virt. Desktop eMMC starts in the shell and can launch XFCE. Verified on M6 over UART and HDMI, including XFCE and GParted with NVMe physically absent. |
 | Recovery builds | Debian ARM64 mmdebstrap, GRUB, Live Boot, Mac HVF and a native Debian entry point | Desktop no-cache, Core Snapshot and cached Desktop builds completed. The [build guide](recovery/docs/BUILD.md) documents public inputs and Git-tracked package records. |
-| Network TTY and Secure Boot | Existing network, console and security foundations | Optional native TCP/Web TTY after Recovery. Reliable updating precedes production storage hiding and Runtime MMC. |
+| Network TTY and Secure Boot | Existing network, console and security foundations | Optional native TCP/Web TTY after Recovery. Runtime MMC frozen. Hidden eMMC is the OS default. |
 
 Further source paths and prior evidence are in the [baseline matrix](phase0/ARCHITECTURE.md), [Setup architecture](phase2a/ARCHITECTURE.md) and [project roadmap](phase0/PROJECT.md).

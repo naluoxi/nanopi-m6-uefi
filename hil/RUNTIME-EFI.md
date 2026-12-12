@@ -1,6 +1,6 @@
 # Phase 5 board checkpoint
 
-The experimental build changes FDT visibility and boot discovery. It does **not** provide durable runtime writes. Keep the archived HIL.4.1 image and matching variable snapshot offline. Do not reinstall to test persistence until storage is safe.
+**Decision** Runtime MMC and secure-world resource arbitration are frozen for this release. Keep the ownership evidence and the write-protected FVB. The [current BDS policy and OS limitations](../phase5/README.md) supersede the old discovery experiment below. Runtime reads and supported volatile writes remain available. Linux efibootmgr writes and systemd reboot --firmware-setup cannot depend on durable writes. Future OS-side Secure Boot key enrollment would also need a supported persistent backend.
 
 ## Ownership boundary
 
@@ -14,8 +14,8 @@ Real Debian on the test NVMe shows five disabled gates with Hidden, five enabled
 
 Before any Runtime I/O, prove exclusive clock, reset, rail and pin ownership across initialization, suspend and shutdown. Investigate hardware-enforced protection via trusted firmware, including shared CRU register access and ownership handoff for Recovery. An SCMI call alone cannot arbitrate direct Linux CRU writes. Alternative hardware needs an independent durable store. Neither design is implemented. No cache flush, reliable write, journal or FTW recovery claim is made.
 
-## Boot policy
+## Historical experiment at e3b8b4c1
 
 The board BDS hook uses the pinned EDK2 automatic-option marker and matches a PCI path plus NVMe namespace ID. It refreshes one existing active automatic option in place using a GPT system volume with the standard architecture fallback file. BootNext processing stays in BdsDxe. BootOrder is not sorted. Explicit entries, disabled entries and other controllers are left alone. The change assumes an automatic slot exists. It does not recover arbitrary missing slots or resolve multiple competing ESPs. Firmware discovery policy refresh can regenerate automatic options.
 
-A first whole-disk experiment hit a previous installer's FAT residue on a Linux data partition. The revised build selected the real ESP even with this residue present. Without a test OS entry it reached Debian automatically. A new shim entry was then visible. This is a fallback test on the existing disk, not installer persistence. Rerun clean installation, explicit network priority, BootNext, PXE and repeated cold boots after solving the gate.
+A first whole-disk experiment hit a previous installer's FAT residue on a Linux data partition. The revised build selected the real ESP even with this residue present. Without a test OS entry it reached Debian automatically. A new shim entry was then visible. This is a fallback test on the existing disk, not installer persistence.
