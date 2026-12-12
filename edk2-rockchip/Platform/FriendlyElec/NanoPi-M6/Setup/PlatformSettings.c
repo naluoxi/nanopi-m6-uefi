@@ -175,7 +175,9 @@ FormatDeviceSetting (
   UINT32 Bits = SettingNumber (Setup, SettingDevices) & Feature;
   CONST CHAR16 *State;
 
-  if (Feature == (M6_USB_HOST | M6_USB_OTG)) {
+  if (Feature == M6_EMMC_VISIBLE) {
+    State = Bits != 0 ? L"Visible" : L"Hidden";
+  } else if (Feature == (M6_USB_HOST | M6_USB_OTG)) {
     State = Bits == M6_USB_HOST ? L"Host" : (Bits == M6_USB_OTG ? L"OTG" : L"Tree default");
   } else {
     State = Bits != 0 ? L"Disabled" : L"Tree default";
@@ -190,6 +192,7 @@ DeviceSelect (
   )
 {
   CONST CHAR16 *CONST Usb[] = { L"Tree default", L"Host", L"OTG (gadget-capable)" };
+  CONST CHAR16 *CONST Storage[] = { L"Hidden", L"Visible" };
   CONST CHAR16 *CONST Device[] = { L"Tree default", L"Disabled" };
   BOOLEAN UsbRole = Feature == (M6_USB_HOST | M6_USB_OTG);
   UINT32 Policy;
@@ -200,7 +203,9 @@ DeviceSelect (
     Message (&Setup->Console, L"FDT is required", L"Select FDT or ACPI + FDT before editing an OS FDT setting.");
     return;
   }
-  Pick = PickListAt (&Setup->Console, UsbRole ? L"USB controller role" :
+  Pick = Feature == M6_EMMC_VISIBLE ?
+         PickListAt (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. Runtime NV writes unavailable.", Storage, ARRAY_SIZE (Storage)) :
+         PickListAt (&Setup->Console, UsbRole ? L"USB controller role" :
                      (Feature == M6_GPU_DISABLED ? L"GPU in OS FDT" : L"NPU in OS FDT"),
                     L"Applies to the embedded OS FDT on the next restart.",
                     UsbRole ? Usb : Device, UsbRole ? ARRAY_SIZE (Usb) : ARRAY_SIZE (Device));

@@ -19,6 +19,7 @@
 #define BIT1 2
 #define BIT2 4
 #define BIT3 8
+#define BIT4 16
 #define EFI_SUCCESS 0
 #define EFI_NOT_FOUND 1
 #define EFI_UNSUPPORTED 2
@@ -77,7 +78,12 @@ static void test_fdt(const char *path, bool mainline)
   const char *usb = mainline ? "/usb@fc000000" : "/usbdrd3_0/usb@fc000000";
   const char *compatible = mainline ? "friendlyarm,nanopi-m6" : "friendlyelec,nanopi-m6";
   assert(M6PatchDeviceFdt(fdt, M6_USB_HOST | M6_USB_OTG) == -FDT_ERR_BADVALUE);
-  assert(M6PatchDeviceFdt(fdt, BIT3 << 1) == -FDT_ERR_BADVALUE);
+  assert(M6PatchDeviceFdt(fdt, BIT4 << 1) == -FDT_ERR_BADVALUE);
+  assert(M6SetEmmcVisibility(fdt, false) == 0);
+  assert(!strcmp(prop(fdt, "/mmc@fe2e0000", "status"), "disabled"));
+  assert(M6SetEmmcVisibility(fdt, true) == 0);
+  assert(!strcmp(prop(fdt, "/mmc@fe2e0000", "status"), "okay"));
+  assert(M6PatchDeviceFdt(fdt, M6_EMMC_VISIBLE) == 0);
   assert(M6PatchDeviceFdt(fdt, 0) == 0);
   assert(!strcmp(prop(fdt, usb, "dr_mode"), mainline ? "host" : "otg"));
   assert(M6PatchDeviceFdt(fdt, M6_USB_HOST | M6_GPU_DISABLED | M6_NPU_DISABLED) == 0);
@@ -168,6 +174,7 @@ static EFI_STATUS FdtOpenIntoAlloc(void **source, void **copy, UINTN size)
   return 0;
 }
 
+static BOOLEAN mEmmcVisible;
 /* FDT_TRANSACTION */
 
 static void test_publish_policy(const char *path)

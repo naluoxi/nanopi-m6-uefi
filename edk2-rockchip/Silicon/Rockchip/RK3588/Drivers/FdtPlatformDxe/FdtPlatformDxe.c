@@ -461,6 +461,25 @@ ApplyPlatformFdtFixups (
   return EFI_SUCCESS;
 }
 
+// Snapshot before Setup runs. Never change ownership during an OS handoff.
+STATIC BOOLEAN mEmmcVisible;
+int M6SetEmmcVisibility (IN VOID *Fdt, IN BOOLEAN Visible);
+
+STATIC
+EFI_STATUS
+PublishOsTree (
+  IN VOID *Tree
+  )
+{
+  if (FixedPcdGetBool (PcdNanoPiSetupUi) &&
+      M6SetEmmcVisibility (Tree, mEmmcVisible) != 0) {
+    DEBUG ((DEBUG_ERROR, "M6: refusing unverified eMMC status in OS tree\n"));
+    return EFI_UNSUPPORTED;
+  }
+
+  return gBS->InstallConfigurationTable (&gFdtTableGuid, Tree);
+}
+
 int M6PatchDeviceFdt (IN VOID *Fdt, IN UINT32 Policy);
 
 STATIC
@@ -487,6 +506,7 @@ ApplyM6DevicePolicy (
     return;
   }
 
+  mEmmcVisible = ((Policy & ~M6_DEVICE_MASK) == 0) && ((Policy & M6_EMMC_VISIBLE) != 0);
   Status = FdtOpenIntoAlloc (Fdt, &Edited, fdt_totalsize (*Fdt));
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_WARN, "Cannot allocate M6 FDT policy copy: %r\n", Status));
@@ -989,7 +1009,7 @@ FdtPlatformProcessFileSystem (
   }
 
   if (FdtToInstall != NULL) {
-    Status = gBS->InstallConfigurationTable (&gFdtTableGuid, FdtToInstall);
+    Status = PublishOsTree (FdtToInstall);
     if (EFI_ERROR (Status)) {
       DEBUG ((
         DEBUG_ERROR,
@@ -1311,6 +1331,10 @@ BeginRecoveryFdt (VOID)
     FreePool (Fdt);
     return Status;
   }
+  if (M6SetEmmcVisibility (Fdt, TRUE) != 0) {
+    FreePool (Fdt);
+    return EFI_UNSUPPORTED;
+  }
   mPreviousFdt = NULL;
   EfiGetSystemConfigurationTable (&gFdtTableGuid, &mPreviousFdt);
   mRecoveryFdt = Fdt;
@@ -1408,7 +1432,7 @@ FdtPlatformDxeInitialize (
   }
 
   ApplyM6DevicePolicy (&mPlatformFdt);
-  Status = gBS->InstallConfigurationTable (&gFdtTableGuid, mPlatformFdt);
+  Status = PublishOsTree (mPlatformFdt);
   if (EFI_ERROR (Status)) {
     DEBUG ((
       DEBUG_WARN,

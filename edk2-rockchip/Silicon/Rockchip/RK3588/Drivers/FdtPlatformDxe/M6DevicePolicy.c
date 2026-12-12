@@ -27,6 +27,16 @@ SetNodeString (
 }
 
 int
+M6SetEmmcVisibility (
+  IN VOID *Fdt,
+  IN BOOLEAN Visible
+  )
+{
+  return SetNodeString (Fdt, "/mmc@fe2e0000", "rockchip,rk3588-dwcmshc",
+                        "status", Visible ? "okay" : "disabled");
+}
+
+int
 M6PatchDeviceFdt (
   IN VOID *Fdt,
   IN UINT32 Policy
