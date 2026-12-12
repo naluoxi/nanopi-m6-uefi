@@ -143,7 +143,13 @@ function _build(){
     make -C "${ROOTDIR}/edk2/BaseTools"
     source "${ROOTDIR}/edk2/edksetup.sh"
 
+    local M6_FLAGS=""
+    if [ "$DEVICE" = nanopi-m6 ]; then
+        python3 "$ROOTDIR/phase5/stage-bds.py" "$WORKSPACE" || return 1
+        M6_FLAGS="-D M6_BOOT_POLICY=TRUE"
+    fi
     build \
+        $M6_FLAGS \
         -s \
         -n 0 \
         -a AARCH64 \

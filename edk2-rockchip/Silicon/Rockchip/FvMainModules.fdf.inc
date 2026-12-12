@@ -229,7 +229,11 @@
   INF MdeModulePkg/Universal/DevicePathDxe/DevicePathDxe.inf
   INF MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
   INF MdeModulePkg/Universal/DisplayEngineDxe/DisplayEngineDxe.inf
+!ifdef M6_BOOT_POLICY
+  INF M6Bds/BdsDxe.inf
+!else
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
+!endif
   INF MdeModulePkg/Application/UiApp/UiApp.inf
 
   #

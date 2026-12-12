@@ -17,6 +17,8 @@
   Console.c
   Settings.c
   Boot.c
+  Policy.c
+  Policy.h
   Files.c
   LogoManager.c
   NetworkMenu.c
