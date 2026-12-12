@@ -58,7 +58,11 @@
   INF Silicon/Rockchip/Drivers/NorFlashDxe/NorFlashDxe.inf
 !endif
   INF Silicon/Rockchip/Drivers/RkFvbDxe/RkFvbDxe.inf
+!ifdef M6_BOOT_POLICY
+  INF M6Variable/VariableRuntimeDxe.inf
+!else
   INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableRuntimeDxe.inf
+!endif
   INF MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteDxe.inf
 
   #

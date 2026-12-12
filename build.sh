@@ -146,6 +146,7 @@ function _build(){
     local M6_FLAGS=""
     if [ "$DEVICE" = nanopi-m6 ]; then
         python3 "$ROOTDIR/phase5/stage-bds.py" "$WORKSPACE" || return 1
+        python3 "$ROOTDIR/phase5/runtime/stage.py" "$WORKSPACE" || return 1
         M6_FLAGS="-D M6_BOOT_POLICY=TRUE"
     fi
     build \
