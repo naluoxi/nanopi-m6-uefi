@@ -1,0 +1,94 @@
+--- a/src/image/efi_image.c
++++ b/src/image/efi_image.c
+@@ -41,6 +41,8 @@
+ #include <ipxe/init.h>
+ #include <ipxe/features.h>
+ #include <ipxe/uri.h>
++#include <ipxe/in.h>
++#include <ipxe/netdevice.h>
+ #include <ipxe/console.h>
+ 
+ FEATURE ( FEATURE_IMAGE, "EFI", DHCP_EB_FEATURE_EFI, 1 );
+@@ -66,12 +68,19 @@
+  *
+  * @v image		EFI image
+  * @v parent		Parent device path
++ * @v netdev		Network device, if available
+  * @ret path		Device path, or NULL on failure
+  *
+  * The caller must eventually free() the device path.
+  */
+ static EFI_DEVICE_PATH_PROTOCOL *
+-efi_image_uripath ( struct image *image, EFI_DEVICE_PATH_PROTOCOL *parent ) {
++efi_image_uripath ( struct image *image, EFI_DEVICE_PATH_PROTOCOL *parent,
++		    struct net_device *netdev ) {
++	IPv4_DEVICE_PATH ip = { 0 };
++	struct in_addr addr;
++	struct settings *settings;
++	struct settings *origin;
++	size_t ip_len = 0;
+ 	EFI_DEVICE_PATH_PROTOCOL *path;
+ 	URI_DEVICE_PATH *uripath;
+ 	EFI_DEVICE_PATH_PROTOCOL *end;
+@@ -84,7 +93,41 @@
+ 	prefix_len = efi_path_len ( parent );
+ 	uri_len = format_uri ( image->uri, NULL, 0 );
+ 	uripath_len = ( sizeof ( *uripath ) + uri_len + 1 /* NUL */ );
+-	len = ( prefix_len + uripath_len + sizeof ( *end ) );
++	/* A network URI follows an IP node.  Without it a consumer
++	 * stripping URI and IP can walk past our SNP to its physical
++	 * parent, which is still exclusively owned by the SNP driver.
++	 * Preserve the URI and PXE Base Code on the image device.
++	 */
++	if ( netdev && image->uri && image->uri->scheme && image->uri->host &&
++	     ! strchr ( image->uri->host, ':' ) ) {
++		settings = netdev_settings ( netdev );
++		if ( ( fetch_setting ( settings, &ip_setting, &origin, NULL,
++				     &addr, sizeof ( addr ) ) == sizeof ( addr ) )
++		     && addr.s_addr ) {
++			ip_len = sizeof ( ip );
++			ip.Header.Type = MESSAGING_DEVICE_PATH;
++			ip.Header.SubType = MSG_IPv4_DP;
++			ip.Header.Length[0] = ip_len;
++			ip.StaticIpAddress = ( origin == settings );
++			if ( ! strcasecmp ( image->uri->scheme, "tftp" ) ) {
++				ip.Protocol = IP_UDP;
++				ip.RemotePort = uri_port ( image->uri, 69 );
++			} else if ( ! strcasecmp ( image->uri->scheme, "http" ) ||
++				    ! strcasecmp ( image->uri->scheme, "https" ) ) {
++				ip.Protocol = IP_TCP;
++				ip.RemotePort = uri_port ( image->uri,
++					( image->uri->scheme[4] ? 443 : 80 ) );
++			}
++			memcpy ( &ip.LocalIpAddress, &addr, sizeof ( addr ) );
++			if ( inet_aton ( image->uri->host, &addr ) )
++				memcpy ( &ip.RemoteIpAddress, &addr, sizeof ( addr ) );
++			if ( fetch_ipv4_setting ( settings, &netmask_setting, &addr ) > 0 )
++				memcpy ( &ip.SubnetMask, &addr, sizeof ( addr ) );
++			if ( fetch_ipv4_setting ( settings, &gateway_setting, &addr ) > 0 )
++				memcpy ( &ip.GatewayIpAddress, &addr, sizeof ( addr ) );
++		}
++	}
++	len = ( prefix_len + ip_len + uripath_len + sizeof ( *end ) );
+ 
+ 	/* Allocate device path */
+ 	path = zalloc ( len );
+@@ -93,7 +136,8 @@
+ 
+ 	/* Construct device path */
+ 	memcpy ( path, parent, prefix_len );
+-	uripath = ( ( ( void * ) path ) + prefix_len );
++	memcpy ( ( ( void * ) path ) + prefix_len, &ip, ip_len );
++	uripath = ( ( ( void * ) path ) + prefix_len + ip_len );
+ 	uripath->Header.Type = MESSAGING_DEVICE_PATH;
+ 	uripath->Header.SubType = MSG_URI_DP;
+ 	uripath->Header.Length[0] = ( uripath_len & 0xff );
+@@ -238,7 +282,7 @@
+ 	}
+ 
+ 	/* Construct URI device path */
+-	devpath = efi_image_uripath ( image, basepath );
++	devpath = efi_image_uripath ( image, basepath, netdev );
+ 	if ( ! devpath ) {
+ 		DBGC ( image, "EFIIMAGE %s could not create URI device path\n",
+ 		       image->name );

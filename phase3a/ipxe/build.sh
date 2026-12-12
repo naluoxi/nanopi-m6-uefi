@@ -9,9 +9,11 @@ revision=12798ec29aa8a64d8675c4378b99f5fe28447afb
 
 test "$(git -C "$source_tree" rev-parse HEAD)" = "$revision"
 git -C "$source_tree" diff --quiet HEAD
-patch="$here/dhcp-autoboot.patch"
+patch=$(mktemp)
+trap 'rm -f "$patch"' EXIT
+cat "$here/dhcp-autoboot.patch" "$here/network-path.patch" > "$patch"
 git -C "$source_tree" apply "$patch"
-trap 'git -C "$source_tree" apply -R "$patch"' EXIT
+trap 'git -C "$source_tree" apply -R "$patch"; rm -f "$patch"' EXIT
 export LC_ALL=C TZ=UTC
 export SOURCE_DATE_EPOCH=$(git -C "$source_tree" show -s --format=%ct HEAD)
 
