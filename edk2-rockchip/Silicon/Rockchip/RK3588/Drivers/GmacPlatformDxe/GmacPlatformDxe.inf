@@ -47,6 +47,7 @@
   gEfiDevicePathProtocolGuid
 
 [Pcd]
+  gRK3588TokenSpaceGuid.PcdGmac1Rtl8211FRxId
   gRK3588TokenSpaceGuid.PcdGmac0Supported
   gRK3588TokenSpaceGuid.PcdGmac1Supported
   gRK3588TokenSpaceGuid.PcdGmac0TxDelay

@@ -396,6 +396,13 @@ EqosStart (
 
   EqosDmaInitDescriptorRings (Eqos);
 
+  //
+  // EqosInitialize resets the MAC speed and duplex registers even if the
+  // PHY stayed up across SNP clients. Replay link configuration before
+  // enabling DMA. A disconnected cable is handled by GetStatus as usual.
+  //
+  Eqos->SnpMode.MediaPresent = FALSE;
+  EqosUpdateLink (Eqos);
   EqosEnableTxRx (Eqos);
 
   return EFI_SUCCESS;
