@@ -1,0 +1,52 @@
+# NanoPi Setup and Boot Picker
+
+The two AArch64 EFI applications share a renderer and the existing Setup settings model. The design follows classic PC setup conventions. No vendor artwork, binary UI library or external font is required.
+
+## 6.1 Display
+
+Display.c caches the printable ASCII subset of the firmware HII bitmap font. The active GOP mode supplies the pixel dimensions. The renderer composites changes in memory, compares logical cells with the previous frame and transfers their bounding rectangle with one GOP BLT per changed frame. Empty frames require no BLT. Menus do not clear the hardware screen between keystrokes. A returned EFI program or logo preview invalidates the previous frame. F7 cycles font scale without changing the HDMI mode. On a text-only console F7 continues to select text modes.
+
+The serial mirror writes changed rows to active UART terminals. A smaller terminal clips the mirrored grid to its own dimensions. Without GOP or a compatible default font, Setup lays out the screen against Simple Text Output directly. Hardware cursor visibility, text attributes and text mode are restored on exit.
+
+## 6.2 Interaction
+
+Console.c supplies modal choices, review prompts, messages and editors. Selection starts on the pending value where present. Escape restores the saved background. Long messages can be paged. Destructive actions default to No. Standard boot selections run immediately. Selecting a file for execution still prompts, and a failed EFI return displays the error.
+
+## 6.3 Pages
+
+- Main groups identity, processor, memory, clock and storage. Enter on a static value reveals its full text.
+- Advanced separates the device tree from peripheral choices and provides a hardware snapshot using the existing SCMI and regulator interfaces. A setpoint is not a sensor measurement.
+- Security reports SecureBoot, SetupMode, the presence and sizes of PK, KEK, db and dbx, and the pending runtime boot policy. No key management is enabled.
+- Boot stages priorities, compatibility and timeout. F1 expands the current help. F5/F6 or minus/plus adjust supported fields.
+- Tools opens the file system picker directly and retains Shell, logo, iPXE and Recovery.
+- Save & Exit includes save or discard with reset, a review of pending settings and one-time launch targets. Immediate edits to individual Boot#### records retain their own confirmation.
+
+## 6.4 Boot inventory
+
+F3 in Boot Manager reveals disconnected GPT entries and firmware-internal records. Filtering never deletes an entry. A present partition does not guarantee that every saved loader still exists. F12 uses the existing live candidate scan. It does not apply the management filter to the boot policy.
+
+Short HD paths resolve against a present partition signature. The longest matching whole-device Block I/O path supplies disk capacity. The pinned NvmExpressDxe exposes namespace data via Identify. The model comes from the ComponentName2 child name when the driver reports the expected layout. Unknown layouts retain a generic disk label.
+
+Disk and USB priority menus offer a per-drive view and an all-device order. Reordering a filtered view exchanges the corresponding class positions. Saved loaders continue to use BootOrder, discovered candidates use the existing positions in M6BootPolicy. Network remains a list of methods. No new variable format is required.
+
+## 6.5 Acceptance
+
+RELEASE c1c5c05d on the isolated Linux builder, 6,915,584 bytes.
+SHA-256 `4e78b7f1012dc555728acb42557aed47cc4d53323d23531f3845d70b0fd5be60`.
+Use the [network build](../phase3a/IPXE.md) inputs and the [Setup harness](../phase2a/) fixture, including the extracted FV applications, Shell and Acceptance.fv.
+
+```sh
+./build.sh --device nanopi-m6 --release RELEASE --edk2-flags "-D M6_IPXE_EFI=$IPXE_EFI"
+python3 phase0/tools/inspect-image.py RK3588_NOR_FLASH.img
+# On the Apple Silicon host, APPS points to the prepared test bundle.
+for suite in gop qemu_setup shell uart_setup boot_entries polish; do
+  uv run --with pyte==0.8.2 python "phase2a/tools/test_$suite.py" \
+    --apps "$APPS" --out "$OUT/$suite" || exit 1
+done
+```
+
+- Build checks passed for BaseTools (303), image layout, FDT, platform fixups and logo storage. The BL33 FV had 0x35df70 bytes free.
+- QEMU/HVF passed all six suites. Tests include pixel equality after cancelling the option dialog, accepting an unchanged choice, execution and return of a fixture target, File Browser navigation, USB insertion/removal by rescan, BootOrder, BootNext, variable disk reboot, Shell and serial-only input. The test fixture supplies a generic AArch64 platform.
+- Board checks used HDMI capture and USB HID with the CNC enclosure fitted. The final image was installed from Recovery by replacing the FIT header and BL33 only. Direct readback matched. Within the sampled first 18 MiB and last MiB, bytes outside the patch were unchanged. F11 was used on the preceding iteration to enter Recovery. DEL, F7, all six pages, grouped priorities, F3, F9 staging, F10 review and discard, Shell ver/exit, Reset and F12 direct Debian boot were exercised on the final image. No physical serial test or network OS install was run in this pass.
+- Real hardware exposed multiple SNP handles for a single controller. The status dialog now lists each distinct protocol pointer once. BootNext also filters disconnected partitions. F3 restores the extended list. The Setup build field retains git describe, while the footer shows the revision.
+- Local evidence in `.local/artifacts/hil/phase6/` includes the final HDMI album, test captures, logs and readback. The visual review checks screen contents. No panel-level latency or flicker measurement is claimed.

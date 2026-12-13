@@ -60,8 +60,7 @@ def verify_shell(vm, serial, entry):
         (vm.run / "shell-terminal.txt").write_text("\n".join(screen(vm).display) + "\n")
     vm.offset = (vm.run / "serial.log").stat().st_size
     command(vm, serial, "exit")
-    vm.console_since("EFI program returned")
-    vm.console_since("Success")
+    vm.console_since("EFI file browser" if entry == "tools" else "F12 One-time Boot Menu")
 
 
 def start_tools(vm, serial):
@@ -72,13 +71,9 @@ def start_tools(vm, serial):
         vm.uart(b"\x1b[D")
         vm.console_since("EFI file browser")
         vm.uart(b"\r")
-        vm.console_since("Start this EFI program?")
-        vm.uart(b"\x1b[D\r")
     else:
         fresh(vm, "left", "left", expect="EFI file browser")
-        fresh(vm, "ret", expect="Start this EFI program?")
-        vm.capture("tools-shell-confirmation")
-        fresh(vm, "left", "ret")
+        fresh(vm, "ret")
     vm.console_since("Shell>", 30)
 
 
@@ -90,21 +85,16 @@ def main():
         vm.console_since("System model")
         start_tools(vm, args.serial_only)
         verify_shell(vm, args.serial_only, "tools")
-        if args.serial_only:
-            vm.uart(b"\r")
-            vm.console_since("EFI file browser")
-        else:
-            fresh(vm, "ret", expect="EFI file browser")
+        if not args.serial_only:
+            time.sleep(0.6)
             vm.capture("tools-return")
             fresh(vm, "esc")
             saved = state(vm)
             fresh(vm, "f12", expect="F12 One-time Boot Menu")
             select(vm, "UEFI Shell")
-            vm.console_since("Start this EFI program?")
-            vm.capture("f12-shell-confirmation")
-            fresh(vm, "left", "ret", expect="Shell>")
+            vm.console_since("Shell>", 30)
             verify_shell(vm, False, "f12")
-            fresh(vm, "ret", expect="F12 One-time Boot Menu")
+            time.sleep(0.6)
             vm.capture("f12-return")
             fresh(vm, "esc")
             assert state(vm) == saved

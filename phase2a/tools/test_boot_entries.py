@@ -16,7 +16,7 @@ def main():
     with Qemu(args.out, args.apps, args.qemu, args.firmware) as vm:
         vm.start("entry-editor")
         vm.console_since("System model", 45)
-        fresh(vm, "right", "right", "right", "down", "ret", expect="EFI file systems")
+        fresh(vm, "right", "right", "right", *(["down"] * 8), "ret", expect="EFI file systems")
         vm.capture("file-systems")
         fresh(vm, "ret", expect="TARGETB.EFI")
         vm.capture("efi-file-browser")
@@ -30,19 +30,19 @@ def main():
         vm.capture("entry-device-path")
         vm.key("ret")
         select(vm, "\\TARGETB.EFI")
-        select(vm, "Rename entry now")
+        vm.key(*(["down"] * 1), "ret")  # Rename entry now
         fresh(vm, *(["backspace"] * len("\\TARGETB.EFI")))
         text(vm, "new entry")
         fresh(vm, "ret", expect="Write this change")
         confirm(vm)
         select(vm, "new entry")
-        select(vm, "Toggle active now")
+        vm.key(*(["down"] * 2), "ret")  # Toggle active now
         confirm(vm)
         assert any("[Off] new entry" in row for row in screen(vm).display)
         vm.capture("renamed-disabled-entry")
 
         select(vm, "new entry")
-        select(vm, "Delete entry now")
+        vm.key(*(["down"] * 3), "ret")  # Delete entry now
         vm.capture("delete-confirmation")
         confirm(vm)
         assert not any("new entry" in row for row in screen(vm).display)

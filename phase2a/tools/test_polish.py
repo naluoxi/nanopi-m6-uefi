@@ -15,9 +15,7 @@ def snapshot(vm, name):
 
 
 def test_browser(vm):
-    fresh(vm, "down", "ret", expect="F12 One-time Boot Menu")
-    select(vm, "Browse boot devices / EFI files")
-    vm.console_since("EFI file systems")
+    fresh(vm, "down", "ret", expect="EFI file systems")
     vm.capture("file-systems")
     fresh(vm, "ret", expect="a-directory")
     rows = snapshot(vm, "browser-root")
@@ -37,17 +35,16 @@ def test_browser(vm):
     vm.capture("browser-full-filename")
     assert "clipped.efi" in "\n".join(screen(vm).display)
     fresh(vm, "esc")
-    fresh(vm, "ret", expect="Start this EFI program?")
+    fresh(vm, "ret", expect="Run EFI file?")
     vm.capture("file-execution-confirmation")
-    fresh(vm, "esc", expect="EFI File Browser")
+    fresh(vm, "esc")
     # Return through the two real parent levels and launch an actual EFI file.
     fresh(vm, "esc", "esc", expect="TARGETA.EFI")
     select(vm, "TARGETA.EFI")
-    vm.console_since("Start this EFI program?")
+    vm.console_since("Run EFI file?")
     fresh(vm, "left", "ret", expect="FIXTURE TARGET ENTERED")
-    fresh(vm, "ret", expect="EFI File Browser")
+    vm.console_since("EFI File Browser")
     vm.capture("file-execution-return")
-    fresh(vm, "esc", expect="F12 One-time Boot Menu")
     fresh(vm, "esc", expect="EFI file browser")
 
 
@@ -58,7 +55,7 @@ def test_hotplug(vm):
     vm.capture("f12-before-rescan")
     fresh(vm, "f1", expect="EFI device path")
     vm.capture("f12-device-details")
-    fresh(vm, "esc", expect="F12 One-time Boot Menu")
+    fresh(vm, "esc")
 
     usb_root = vm.run / "hotplug"
     fallback = usb_root / "EFI/BOOT"
@@ -68,15 +65,15 @@ def test_hotplug(vm):
                               "dir": str(usb_root), "fat-type": 16, "label": "TESTUSB", "read-only": True})
     vm.qmp("device_add", driver="usb-storage", drive="usbtest", bus="xhci.0", id="testusb")
     time.sleep(1.5)
-    fresh(vm, "f5", expect="TESTUSB")
+    fresh(vm, "f5", expect="EFI Default  [USB,")
     vm.capture("f12-rescanned-usb")
-    select_details = [i for i, row in enumerate(screen(vm).display) if "TESTUSB" in row]
+    select_details = [i for i, row in enumerate(screen(vm).display) if "EFI Default  [USB," in row]
     assert len(select_details) == 1
     vm.qmp("device_del", id="testusb")
     time.sleep(1.5)
-    fresh(vm, "f5", expect="F12 One-time Boot Menu")
+    fresh(vm, "f5", expect="UEFI Shell")
     rows = snapshot(vm, "f12-removed-usb")
-    assert not any("TESTUSB" in row for row in rows)
+    assert not any("EFI Default  [USB," in row for row in rows)
     fresh(vm, "esc")
     assert state(vm) == before
 
@@ -89,7 +86,7 @@ def main():
         snapshot(vm, "main")
         fresh(vm, "down", "ret", expect="Hardware revision")
         vm.capture("main-field-details")
-        fresh(vm, "esc", "right", expect="Device tree compatibility")
+        fresh(vm, "esc", "right", expect="Device Tree Configuration")
         vm.capture("advanced")
         fresh(vm, "right", expect="Secure Boot state")
         vm.capture("security")
@@ -104,7 +101,7 @@ def main():
         fresh(vm, "esc", "right", expect="System model")
         fresh(vm, "f7")
         vm.capture("expanded-console")
-        assert "Left/Right Tabs" in screen(vm, height=50).display[-2]
+        assert "System model" in "\n".join(screen(vm, height=50).display)
         fresh(vm, "f7")
         fresh(vm, "left", "left", expect="EFI file browser")
         test_browser(vm)

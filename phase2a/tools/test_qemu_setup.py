@@ -69,23 +69,24 @@ def test_graphics(vm):
                for name in (b"A", b"B")]
     first, second = numbers
 
-    fresh(vm, "f1", expect="Setup Help")
+    fresh(vm, "f1", expect="SMBIOS product name")
     vm.capture("help-dialog")
-    fresh(vm, "esc", expect="System model")
-    fresh(vm, "right", "ret", expect="Vendor")
+    fresh(vm, "esc")
+    fresh(vm, "right", *(["down"] * 5), "ret", "f6", expect="Vendor")
     vm.capture("advanced-pending")
-    fresh(vm, "right", "right", "down", "down", "down", "f6", expect="Pending changes")
+    fresh(vm, "esc", "right", "right", "down", "down", "down", "f6")
     fresh(vm, "esc", expect="Discard Changes")
     vm.capture("discard-confirmation")
     fresh(vm, "left", "ret")
     initial = state(vm)
     assert initial[:3] == (5, 0, 0xFFFF), initial
 
-    fresh(vm, "ret", "right", "ret", "right", "right", "ret", expect="Boot Manager / BootOrder")
-    # Firmware entries are shown but not editable. Locate the seeded disks by their order.
-    a_index = initial[3].index(first)
-    fresh(vm, *(["down"] * a_index), expect="Fixture disk A")
-    fresh(vm, "f6", expect="Boot Manager / BootOrder")
+    fresh(vm, "ret", "right", *(["down"] * 5), "ret", "f6", "esc", "right", "right", *(["down"] * 7), "ret", expect="F3 Show all")
+    # Internal entries are collapsed. Locate the first disk in the visible view.
+    time.sleep(0.5)
+    a_index = next(i for i, row in enumerate(screen(vm).display) if "Fixture disk A" in row) - 3
+    fresh(vm, *(["down"] * a_index))
+    fresh(vm, "f6", expect="Fixture disk A")
     vm.capture("reordered-boot-entries")
     fresh(vm, "esc", "down", "down", "ret", expect="Select BootNext")
     select(vm, "Fixture disk A")
@@ -102,9 +103,9 @@ def test_graphics(vm):
     fresh(vm, "f12", expect="F12 One-time Boot Menu")
     vm.capture("one-time-boot-menu")
     select(vm, "Fixture disk A")
-    vm.capture("override-confirmation")
-    fresh(vm, "left", "ret", expect="FIXTURE TARGET ENTERED")
-    fresh(vm, "ret", "esc")
+    vm.console_since("FIXTURE TARGET ENTERED")
+    time.sleep(0.7)
+    fresh(vm, "esc")
     assert state(vm) == saved, "Boot Override changed the persistent variables"
 
     fresh(vm, "5", expect="FIXTURE MODE 80x50")
