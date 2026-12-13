@@ -58,7 +58,7 @@ MainValues (
   }
 
   if (gST->FirmwareVendor != NULL) {
-    UnicodeSPrint (Values[2], sizeof (Values[2]), L"%s 0x%08x", gST->FirmwareVendor, gST->FirmwareRevision);
+    UnicodeSPrint (Values[2], sizeof (Values[2]), L"%s", gST->FirmwareVendor);
   }
 
   Build = PcdGetPtr (PcdFirmwareVersionString);

@@ -6,6 +6,8 @@
 #include "Setup.h"
 #include "RecoveryPath.h"
 #include <Protocol/DiskInfo.h>
+#include <Protocol/ComponentName2.h>
+#include <Protocol/NvmExpressPassthru.h>
 
 STATIC CONST EFI_GUID mAutoOption =
   { 0x8108ac4e, 0x9f11, 0x4d59, { 0x85, 0x0e, 0xe2, 0x1a, 0x52, 0x2c, 0x59, 0xb2 } };
@@ -269,7 +271,6 @@ SamePath (
   return Size == GetDevicePathSize (Second) && CompareMem (First, Second, Size) == 0;
 }
 
-STATIC
 VOID
 BootNow (
   IN OUT SETUP *Setup,
@@ -429,49 +430,58 @@ ManageOption (
 VOID
 NvmeModel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Base, UINTN Capacity)
 {
-  EFI_DEVICE_PATH_PROTOCOL *Rest;
-  EFI_HANDLE Handle;
+  EFI_DEVICE_PATH_PROTOCOL *Rest = Path;
   EFI_DISK_INFO_PROTOCOL *Info;
-  UINT8 *Controller;
-  UINT32 Bytes = 4096;
+  EFI_HANDLE Child;
+  EFI_HANDLE Parent;
+  EFI_OPEN_PROTOCOL_INFORMATION_ENTRY *Entries;
+  EFI_COMPONENT_NAME2_PROTOCOL *Names;
+  CHAR16 *Name;
+  UINTN Count;
   UINTN I;
+  UINTN Length;
 
-  if (Path == NULL || Capacity < 41) {
+  // NvmExpressDxe exposes namespace data through DiskInfo.Identify.
+  // Its ComponentName2 child name contains SN[20]-MN[40]-EUI64.
+  if (Path == NULL || Capacity < 41 ||
+      EFI_ERROR (gBS->LocateDevicePath (&gEfiDiskInfoProtocolGuid, &Rest, &Child)) ||
+      EFI_ERROR (gBS->HandleProtocol (Child, &gEfiDiskInfoProtocolGuid, (VOID **)&Info)) ||
+      !CompareGuid (&Info->Interface, &gEfiDiskInfoNvmeInterfaceGuid)) {
     return;
   }
   Rest = Path;
-  if (!EFI_ERROR (gBS->LocateDevicePath (&gEfiDiskInfoProtocolGuid, &Rest, &Handle)) &&
-      !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiDiskInfoProtocolGuid, (VOID **)&Info)) &&
-      CompareGuid (&Info->Interface, &gEfiDiskInfoNvmeInterfaceGuid)) {
-    Controller = AllocatePool (Bytes);
-    if (Controller) {
-      // Identify Controller bytes 24..63 are the space-padded model.
-      if (!EFI_ERROR (Info->Identify (Info, Controller, &Bytes)) && Bytes >= 64) {
-        for (I = 0; I < 40; I++) {
-          UINT8 C = Controller[24 + I];
-          Base[I] = C >= 32 && C < 127 ? C : ' ';
-        }
-        while (I && Base[I-1] == ' ') {
-          I--;
-        }
-        if (I) {
-          Base[I] = 0;
-        }
+  if (EFI_ERROR (gBS->LocateDevicePath (&gEfiNvmExpressPassThruProtocolGuid, &Rest, &Parent)) ||
+      EFI_ERROR (gBS->OpenProtocolInformation (Parent, &gEfiPciIoProtocolGuid, &Entries, &Count))) {
+    return;
+  }
+  for (I = 0; I < Count; I++) {
+    if ((Entries[I].Attributes & EFI_OPEN_PROTOCOL_BY_DRIVER) != 0 &&
+        !EFI_ERROR (gBS->HandleProtocol (Entries[I].AgentHandle, &gEfiComponentName2ProtocolGuid, (VOID **)&Names)) &&
+        !EFI_ERROR (Names->GetControllerName (Names, Parent, Child, "en", &Name)) &&
+        Name != NULL && StrLen (Name) >= 62 && Name[20] == '-' && Name[61] == '-') {
+      Length = 40;
+      while (Length && Name[20 + Length] == ' ') {
+        Length--;
       }
-      FreePool (Controller);
+      if (Length != 0) {
+        StrnCpyS (Base, Capacity, Name + 21, Length);
+      }
+      break;
     }
   }
+  FreePool (Entries);
 }
 
 // Only collapse a GPT record when its partition is absent. Keep the full
 // BootOrder view available for editing disconnected disks and their order.
 STATIC BOOLEAN
-MissingPartition (EFI_DEVICE_PATH_PROTOCOL *Path, EFI_HANDLE *Handles, UINTN Count)
+MissingPartition (EFI_DEVICE_PATH_PROTOCOL *Path, EFI_HANDLE *Handles, UINTN Count, EFI_DEVICE_PATH_PROTOCOL **Resolved)
 {
   EFI_DEVICE_PATH_PROTOCOL *Node;
   HARDDRIVE_DEVICE_PATH *Hd;
   UINTN I;
 
+  *Resolved = Path;
   if (Handles == NULL) {
     return FALSE;
   }
@@ -490,6 +500,7 @@ MissingPartition (EFI_DEVICE_PATH_PROTOCOL *Path, EFI_HANDLE *Handles, UINTN Cou
         if (DevicePathType (Node) == MEDIA_DEVICE_PATH && DevicePathSubType (Node) == MEDIA_HARDDRIVE_DP &&
             DevicePathNodeLength (Node) == sizeof (*Hd) &&
             CompareMem (Hd->Signature, ((HARDDRIVE_DEVICE_PATH *)Node)->Signature, 16) == 0) {
+          *Resolved = DevicePathFromHandle (Handles[I]);
           return FALSE;
         }
       }
@@ -517,7 +528,11 @@ CandidateLabel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Device, UINTN Size)
     Signature = ReadUnaligned32 ((UINT32 *)Hd->Signature);
     StrCpyS (Base, ARRAY_SIZE (Base), Device);
     NvmeModel (Path, Base, ARRAY_SIZE (Base));
-    UnicodeSPrint (Device, Size, L"P%u:%08x %s", Hd->PartitionNumber, Signature, Base);
+    if (StrCmp (Base, L"EFI device") == 0) {
+      UnicodeSPrint (Device, Size, L"Partition %u, ID %08x", Hd->PartitionNumber, Signature);
+    } else {
+      UnicodeSPrint (Device, Size, L"%s, Partition %u", Base, Hd->PartitionNumber);
+    }
     break;
   }
 }
@@ -545,6 +560,8 @@ BootItems (
   EFI_HANDLE *Handles;
   UINTN HandleCount;
   UINTN Hidden;
+  EFI_DEVICE_PATH_PROTOCOL *Resolved;
+  BOOLEAN Offline;
   CHAR16 Hint[96];
   CONST UINTN ShellItem = MAX_UINTN - 1;
   CONST UINTN RecoveryItem = MAX_UINTN - 2;
@@ -608,7 +625,7 @@ BootItems (
     }
     for (Index = 0; Index < Count; Index++) {
       Option = &Options[Index];
-      if (Mode == PickManage && MissingPartition (Option->FilePath, Handles, HandleCount)) {
+      if (Mode == PickManage && (Protected (Option) || MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved))) {
         Hidden++;
         if (!ShowAll) {
           continue;
@@ -631,8 +648,8 @@ BootItems (
       }
     }
 
-    UnicodeSPrint (Hint, sizeof (Hint), L"F3 %s (%u offline)  F5/F6 Move  Enter Actions  Esc Back",
-                   ShowAll ? L"Hide offline" : L"Show all", Hidden);
+    UnicodeSPrint (Hint, sizeof (Hint), L"F3 %s (%u offline/internal)  F5/F6 Move  Enter Actions  Esc Back",
+                   ShowAll ? L"Filter" : L"Show all", Hidden);
     if (ShellPath != NULL && !ShellListed) {
       Mapping[Used++] = ShellItem;
     }
@@ -684,10 +701,11 @@ BootItems (
               UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Device);
             }
           } else {
-            CandidateLabel (Option->FilePath, Device, sizeof (Device));
+            Offline = MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved);
+            CandidateLabel (Resolved, Device, sizeof (Device));
             UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s  -  %s",
                          Option->OptionNumber,
-                         (Mode == PickManage && MissingPartition (Option->FilePath, Handles, HandleCount)) ?
+                         Offline ?
                          L"Offline" : Protected (Option) ? L"Firmware" :
                          (Automatic (Option) ? L"Auto" : ((Option->Attributes & LOAD_OPTION_ACTIVE) ? L"On" : L"Off")),
                            Option->Description, Device);

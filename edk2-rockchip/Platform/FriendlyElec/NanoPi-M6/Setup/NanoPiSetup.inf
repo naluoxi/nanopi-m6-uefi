@@ -74,6 +74,9 @@
   gEfiSimpleTextOutProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiHiiFontProtocolGuid
+  gEfiPciIoProtocolGuid
+  gEfiComponentName2ProtocolGuid
+  gEfiNvmExpressPassThruProtocolGuid
   gEfiDiskInfoProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleNetworkProtocolGuid

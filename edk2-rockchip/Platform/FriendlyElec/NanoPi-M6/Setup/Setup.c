@@ -11,7 +11,7 @@ typedef enum {
   NoAction,
   Storage,
   SystemDate, SystemTime,
-  CpuPage, UsbPage, OnboardPage, PciePage,
+  CpuPage, UsbPage, OnboardPage, PciePage, TreePage,
   CpuLittle, CpuBig01, CpuBig23, CpuProfile, CpuDetails,
   UsbRole, GpuPolicy, NpuPolicy, EmmcPolicy, DisplayPolicy, PcieDetails,
   FdtMode,
@@ -24,7 +24,7 @@ typedef enum {
   NextBoot,
   Override,
   Timeout,
-  SecureState, SetupState, PlatformKey, ExchangeKey, AllowDb, DenyDb, FilePage,
+  SecureState, SetupState, PlatformKey, ExchangeKey, AllowDb, DenyDb, RuntimeState, FilePage, LiveBoot, SaveReset,
   Shell,
   Network,
   NetworkBoot,
@@ -53,7 +53,7 @@ typedef struct {
 STATIC CONST ROW mMain[] = {
   { L"System model", NoAction, L"SMBIOS product name." },
   { L"Hardware revision", NoAction, L"SMBIOS system version, when available." },
-  { L"Firmware revision", NoAction, L"UEFI system table vendor and revision." },
+  { L"Firmware vendor", NoAction, L"UEFI system table vendor and revision." },
   { L"Firmware build", NoAction, L"Version supplied by the firmware build." },
   { L"CPU architecture", NoAction, L"Architecture and target Rockchip SoC." },
   { L"CPU cores", NoAction, L"Core counts reported by SMBIOS." },
@@ -67,13 +67,18 @@ STATIC CONST ROW mMain[] = {
 };
 
 STATIC CONST ROW mAdvanced[] = {
-  { L"Device tree compatibility", FdtMode, L"Choose the embedded Mainline or Vendor tree. Applies on the next restart." },
-  { L"OS configuration tables", TableMode, L"Choose FDT, ACPI, or both. Applies on the next restart." },
   { L"CPU Configuration", CpuPage, L"Firmware clock configuration and readback. Linux owns runtime CPUFreq." },
   { L"USB Configuration", UsbPage, L"Configure the OS FDT USB dual-role controller." },
   { L"Onboard Devices", OnboardPage, L"Control eMMC, GPU and NPU visibility in the embedded OS FDT." },
   { L"PCIe Configuration", PciePage, L"Inspect fixed board wiring and firmware support." },
   { L"Network Configuration", Network, L"Configure the embedded iPXE client and inspect firmware Ethernet interfaces." },
+  { L"Device Tree Configuration", TreePage, L"Select the embedded tree and OS configuration tables." },
+  { L"Hardware Monitor", CpuDetails, L"Read current SCMI clocks and regulator setpoints." },
+};
+
+STATIC CONST ROW mTree[] = {
+  { L"Device tree compatibility", FdtMode, L"Choose the embedded Mainline or Vendor tree. Applies on the next restart." },
+  { L"OS configuration tables", TableMode, L"Choose FDT, ACPI, or both. Applies on the next restart." },
 };
 
 STATIC CONST ROW mCpu[] = {
@@ -105,6 +110,7 @@ STATIC CONST ROW mSecurity[] = {
   { L"Platform Key (PK)", PlatformKey, L"Presence of the platform ownership key. Read only." },
   { L"Key Exchange Keys (KEK)", ExchangeKey, L"Keys used to authorize signature database updates." },
   { L"Allowed signatures (db)", AllowDb, L"Signature database of permitted EFI images." },
+  { L"Runtime boot writes", RuntimeState, L"Pending policy for Boot#### and BootOrder. Session-only edits are lost at reset. Other nonvolatile writes stay protected." },
   { L"Revoked signatures (dbx)", DenyDb, L"Signature database of revoked EFI images." },
 };
 
@@ -137,10 +143,12 @@ STATIC CONST ROW mTools[] = {
 STATIC CONST ROW mExit[] = {
   { L"Save Changes and Exit", SaveExit, L"Write pending values and return to the firmware boot process." },
   { L"Discard Changes and Exit", DiscardExit, L"Drop pending edits and continue booting." },
+  { L"Save Changes and Reset", SaveReset, L"Save pending changes and restart the system." },
+  { L"Discard Changes and Reset", Reset, L"Restart without saving pending edits." },
   { L"Save Changes", Save, L"Write pending values and remain in Setup." },
   { L"Discard Changes", Discard, L"Reload saved values and remain in Setup." },
   { L"Load Setup Defaults", Defaults, L"Stage defaults for boot timeout, device tree and platform policy. Keep boot entries, RTC and keys." },
-  { L"Reset System", Reset, L"Restart the system after confirmation." },
+  { L"UEFI Shell", Shell, L"Start the firmware shell immediately." },
 };
 
 #define PAGE_ENTRY(Title, Rows) { Title, Rows, ARRAY_SIZE (Rows) }
@@ -157,7 +165,8 @@ STATIC CONST PAGE mAdvancedPages[] = {
   PAGE_ENTRY (L"CPU Configuration", mCpu),
   PAGE_ENTRY (L"USB Configuration", mUsb),
   PAGE_ENTRY (L"Onboard Devices", mOnboard),
-  PAGE_ENTRY (L"PCIe Configuration", mPcie)
+  PAGE_ENTRY (L"PCIe Configuration", mPcie),
+  PAGE_ENTRY (L"Device Tree Configuration", mTree)
 };
 
 CONST CHAR16 *
@@ -257,6 +266,9 @@ RowValue (
         UnicodeSPrint (Value, 100 * sizeof (CHAR16), L"Boot%04x", Number);
       }
 
+      break;
+    case RuntimeState:
+      StrCpyS (Value, 100, CompatibilityEnabled (Setup) ? L"Session only" : L"Write protected");
       break;
     case PlatformKey:
     case ExchangeKey:
@@ -382,6 +394,51 @@ LeaveSetup (IN OUT SETUP *Setup)
   }
 }
 
+STATIC BOOLEAN
+ReviewChanges (SETUP *Setup, BOOLEAN Restart)
+{
+  STATIC CONST CHAR16 *Names[SettingCount] = {
+    L"Boot timeout", L"Device tree", L"OS tables", L"BootOrder", L"BootNext", L"CPU policy",
+    L"Onboard devices / USB", L"Boot logo", L"iPXE", L"Network stack", L"Boot priorities", L"Runtime boot compatibility"
+  };
+  CHAR16 Text[768];
+  CHAR16 Detail[96];
+  UINTN I;
+  M6_POLICY Policy;
+
+  if (!SettingsChanged (Setup)) {
+    return !Restart || Confirm (&Setup->Console, L"Reset System", L"Restart now?");
+  }
+  StrCpyS (Text, ARRAY_SIZE (Text), Restart ? L"Save and restart?\n" : L"Save pending changes?\n");
+  for (I = 0; I < SettingCount; I++) {
+    if (!SettingChanged (&Setup->Settings[I])) {
+      continue;
+    }
+    Detail[0] = 0;
+    if (I == SettingPriority) {
+      M6Decode (&Policy, Setup->Settings[I].Pending, Setup->Settings[I].PendingSize);
+      UnicodeSPrint (Detail, sizeof (Detail), L"  %s / %s / %s / %s",
+                     mClasses[Policy.Slot[0]], mClasses[Policy.Slot[1]],
+                     mClasses[Policy.Slot[2]], mClasses[Policy.Slot[3]]);
+    } else if (I == SettingTimeout) {
+      UnicodeSPrint (Detail, sizeof (Detail), L"  %u s", SettingNumber (Setup, I));
+    } else if (I == SettingFdt || I == SettingTable || I == SettingCompatibility) {
+      UnicodeSPrint (Detail, sizeof (Detail), L"  %s", I == SettingFdt ? FdtLabel (SettingNumber (Setup, I)) :
+        I == SettingTable ? TableLabel (SettingNumber (Setup, I)) : CompatibilityEnabled (Setup) ? L"Enabled" : L"Disabled");
+    }
+    StrCatS (Text, ARRAY_SIZE (Text), L"\n  ");
+    StrCatS (Text, ARRAY_SIZE (Text), Names[I]);
+    StrCatS (Text, ARRAY_SIZE (Text), Detail);
+  }
+  if (Setup->RtcEdits & RTC_EDIT_DATE) {
+    StrCatS (Text, ARRAY_SIZE (Text), L"\n  System Date");
+  }
+  if (Setup->RtcEdits & RTC_EDIT_TIME) {
+    StrCatS (Text, ARRAY_SIZE (Text), L"\n  System Time");
+  }
+  return Confirm (&Setup->Console, L"Save Changes", Text);
+}
+
 STATIC
 VOID
 RunAction (
@@ -429,7 +486,28 @@ RunAction (
     case FdtMode:
     case Compatibility:
     case TableMode:
-      Adjust (Setup, Action, TRUE);
+    {
+      STATIC CONST CHAR16 *Fdt[] = { L"Vendor", L"Mainline" };
+      STATIC CONST CHAR16 *Tables[] = { L"ACPI only", L"FDT only", L"ACPI + FDT" };
+      STATIC CONST CHAR16 *Compat[] = { L"Disabled", L"Enabled" };
+      SETTING_ID Id = Action == FdtMode ? SettingFdt : Action == Compatibility ? SettingCompatibility : SettingTable;
+      UINTN Current = Action == Compatibility ? CompatibilityEnabled (Setup) : SettingNumber (Setup, Id) - 1;
+      UINTN Pick = Choose (Console, Action == FdtMode ? L"Device tree" : Action == Compatibility ?
+                      L"Runtime Boot Compatibility" : L"OS configuration tables", NULL,
+                      Action == FdtMode ? Fdt : Action == Compatibility ? Compat : Tables,
+                      Action == TableMode ? 3 : 2, Current);
+      if (Pick != MAX_UINTN && Pick != Current) {
+        if (Action == Compatibility) {
+          Adjust (Setup, Action, TRUE);
+        } else {
+          UINT32 Value = (UINT32)Pick + 1;
+          Status = PendingSet (&Setup->Settings[Id], sizeof (Value), &Value);
+          if (EFI_ERROR (Status)) {
+            StatusMessage (Console, L"Cannot stage setting", Status);
+          }
+        }
+      }
+    }
       break;
     case Slot1:
     case Slot2:
@@ -474,7 +552,8 @@ RunAction (
       break;
     case Save:
     case SaveExit:
-      if (SettingsChanged (Setup) && !Confirm (Console, L"Save Changes", L"Commit pending settings, including any edited RTC date or time?")) {
+    case SaveReset:
+      if (!ReviewChanges (Setup, Action == SaveReset)) {
         break;
       }
 
@@ -489,6 +568,8 @@ RunAction (
                  L"The RTC or variable state may have changed. Check current values before retrying.");
       } else if (EFI_ERROR (Status)) {
         StatusMessage (Console, L"Could not save settings", Status);
+      } else if (Action == SaveReset) {
+        gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
       } else if (Action == SaveExit) {
         LeaveSetup (Setup);
       } else {
@@ -607,19 +688,22 @@ DrawPage (
     DrawWrapped (Console, HelpEnd + 4, HelpCol, Console->Columns - HelpCol - 2, 5,
                  L"F1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
   }
-  if (Page != &mPages[Tab]) {
+  if (Page != &mPages[Tab] && Tab != 5) {
     DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Page->Title);
   }
 
-  if (Page == &mPages[Tab]) {
-    STATIC CONST CHAR16 *Titles[] = { L"System Information", L"Platform Configuration",
-      L"Secure Boot Information", L"Boot Option Priorities", L"Firmware Utilities", L"Save Options" };
+  if (Page == &mPages[Tab] || Tab == 5) {
+    STATIC CONST CHAR16 *Titles[] = { L"BIOS Information", L"Platform Configuration",
+      L"Secure Boot Information", L"Boot Option Priorities", L"Firmware Utilities", L"Save & Exit" };
     DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Titles[Tab]);
   }
   if (Tab == 0) {
     MainValues (Setup, Main);
   }
 
+  if (Tab == 5 && Visible > 2) {
+    Visible -= 2;
+  }
   First = Row >= Visible ? Row - Visible + 1 : 0;
   for (Index = First; Index < MIN (Page->Count, First + Visible); Index++) {
     RowValue (Setup, Page->Rows[Index].Action, Value);
@@ -631,14 +715,27 @@ DrawPage (
            EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Tab == 2) ?
                           EFI_DARKGRAY : EFI_BLACK, EFI_LIGHTGRAY);
     ScreenRow = 4 + Index - First;
-    if (Visible >= Page->Count + 3 && Page == &mPages[Tab]) {
+    if (Tab == 0 && Visible >= Page->Count + 4) {
+      if (Index >= 4) { ScreenRow++; }
+      if (Index >= 6) { ScreenRow++; }
+      if (Index >= 8) { ScreenRow++; }
+      if (Index >= 12) { ScreenRow++; }
+      if (Index == 4 || Index == 6 || Index == 8 || Index == 12) {
+        DrawLine (Console, ScreenRow - 1, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY),
+                  Index == 4 ? L"Processor Information" : Index == 6 ? L"Memory / Platform" :
+                  Index == 8 ? L"System Date / Time" : L"Storage Information");
+      }
+    } else if (Tab == 5) {
+      if (Index >= 4 && First < 4) { ScreenRow++; }
+      if (Index >= 7 && First < 7) { ScreenRow++; }
+      if (Index == 4 || Index == 7) {
+        DrawLine (Console, ScreenRow - 1, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY),
+                  Index == 4 ? L"Save Options" : L"Boot Override");
+      }
+    } else if (Visible >= Page->Count + 3 && Page == &mPages[Tab]) {
       ScreenRow++;
-      if ((Tab == 0 && Index >= 8) || (Tab == 3 && Index >= 4) || (Tab == 5 && Index >= 2)) {
-        ScreenRow++;
-      }
-      if ((Tab == 0 && Index >= 12) || (Tab == 3 && Index >= 7) || (Tab == 5 && Index >= 4)) {
-        ScreenRow++;
-      }
+      if (Tab == 3 && Index >= 4) { ScreenRow++; }
+      if (Tab == 3 && Index >= 7) { ScreenRow++; }
     }
     if (Value[0] != 0) {
       DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
@@ -678,6 +775,10 @@ RunSetup (
   ACTION Action;
   CONST PAGE *Subpage = NULL;
   CONST PAGE *Page;
+  EFI_BOOT_MANAGER_LOAD_OPTION *Targets = NULL;
+  UINTN TargetCount = 0;
+  PAGE ExitPage = mPages[5];
+  ROW *ExitRows = NULL;
   UINTN Subrow = 0;
   UINTN *Row;
 
@@ -701,15 +802,51 @@ RunSetup (
   }
 
   while (!PickerOnly && !Setup.Exit) {
-    Page = Subpage != NULL ? Subpage : &mPages[Tab];
+    if (Tab == 5 && ExitRows == NULL) {
+      M6_POLICY Policy;
+      SETTING *Item = &Setup.Settings[SettingPriority];
+      SETTING *Order = &Setup.Settings[SettingOrder];
+      UINTN I;
+
+      M6Decode (&Policy, Item->Pending, Item->PendingSize);
+      Targets = M6Candidates (&Policy, AllGroups, Order->Pending, Order->PendingSize / 2, &TargetCount);
+      ExitRows = AllocateZeroPool ((ARRAY_SIZE (mExit) + TargetCount) * sizeof (ROW));
+      if (ExitRows != NULL) {
+        CopyMem (ExitRows, mExit, sizeof (mExit));
+        for (I = 0; I < TargetCount; I++) {
+          ROW *Entry = &ExitRows[ARRAY_SIZE (mExit) + I];
+          Entry->Label = Targets[I].Description;
+          Entry->Action = LiveBoot;
+          Entry->Help = L"Boot this entry once. Saved priorities stay unchanged.";
+        }
+        ExitPage.Rows = ExitRows;
+        ExitPage.Count = ARRAY_SIZE (mExit) + TargetCount;
+      } else if (Targets != NULL) {
+        EfiBootManagerFreeLoadOptions (Targets, TargetCount);
+        Targets = NULL;
+      }
+      Rows[5] = MIN (Rows[5], ExitPage.Count - 1);
+    }
+    if (Tab != 5 && ExitRows != NULL) {
+      FreePool (ExitRows);
+      ExitRows = NULL;
+      ExitPage = mPages[5];
+      if (Targets != NULL) {
+        EfiBootManagerFreeLoadOptions (Targets, TargetCount);
+        Targets = NULL;
+      }
+    }
+    Page = Subpage != NULL ? Subpage : Tab == 5 ? &ExitPage : &mPages[Tab];
     Row = Subpage != NULL ? &Subrow : &Rows[Tab];
     DrawPage (&Setup, Tab, *Row, Page);
     Key = ReadKey (&Setup.Console);
     Action = Page->Rows[*Row].Action;
     if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      if (Action >= CpuPage && Action <= PciePage) {
+      if (Action >= CpuPage && Action <= TreePage) {
         Subpage = &mAdvancedPages[Action - CpuPage];
         Subrow = 0;
+      } else if (Action == LiveBoot) {
+        BootNow (&Setup, &Targets[*Row - ARRAY_SIZE (mExit)]);
       } else if (Tab == 0 && Action == NoAction) {
         CHAR16 Values[MAIN_VALUE_COUNT][100];
 
@@ -722,6 +859,10 @@ RunSetup (
       continue;
     }
 
+    if (Key.UnicodeChar == L'+' || Key.UnicodeChar == L'-') {
+      Adjust (&Setup, Action, Key.UnicodeChar == L'+');
+      continue;
+    }
     switch (Key.ScanCode) {
       case SCAN_LEFT:
         Subpage = NULL;
@@ -769,6 +910,12 @@ RunSetup (
     }
   }
 
+  if (ExitRows != NULL) {
+    FreePool (ExitRows);
+  }
+  if (Targets != NULL) {
+    EfiBootManagerFreeLoadOptions (Targets, TargetCount);
+  }
   if (gST->ConOut->Mode->Mode != Setup.Console.OriginalMode) {
     gST->ConOut->SetMode (gST->ConOut, (UINTN)Setup.Console.OriginalMode);
   }

@@ -179,6 +179,9 @@ Paint (DISPLAY *D, UINTN X, UINTN Y, UINT32 Cell)
   UINTN V;
   UINTN Ch = Cell & 0xffff;
   UINTN Attr = Cell >> 16;
+  UINTN MidX = D->Dx / 2;
+  UINTN MidY = D->Dy / 2;
+  UINTN Gap = MAX (1, D->Dx / 8);
   PIXEL *Line;
   BOOLEAN Ink;
 
@@ -189,12 +192,13 @@ Paint (DISPLAY *D, UINTN X, UINTN Y, UINT32 Cell)
         Ink = (D->Glyph[Ch - 32][V * 19 / D->Dy] & (1U << (U * 8 / D->Dx))) != 0;
       } else {
         // Internal line cells. Bits indicate left, right, up and down.
-        Ink = ((V == D->Dy / 2) && (Ch & (U <= D->Dx / 2 ? 1 : 2))) ||
-              ((U == D->Dx / 2) && (Ch & (V <= D->Dy / 2 ? 4 : 8)));
+        Ink = ((V == MidY - Gap || V == MidY + Gap) &&
+               ((U <= MidX + Gap && (Ch & 1)) || (U >= MidX - Gap && (Ch & 2)))) ||
+              ((U == MidX - Gap || U == MidX + Gap) &&
+               ((V <= MidY + Gap && (Ch & 4)) || (V >= MidY - Gap && (Ch & 8))));
       }
-      // Extend the dialog shadow just below its lower rule.
-      if ((Cell & BIT31) && V > D->Dy / 2) {
-        Line[U] = mPalette[0];
+      if ((Cell & BIT31) && V > MidY + Gap) {
+      Line[U] = mPalette[0];
         continue;
       }
       Line[U] = mPalette[Ink ? Attr & 15 : (Attr >> 4) & 7];
