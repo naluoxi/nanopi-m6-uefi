@@ -81,7 +81,7 @@ def test_graphics(vm):
     initial = state(vm)
     assert initial[:3] == (5, 0, 0xFFFF), initial
 
-    fresh(vm, "ret", "right", *(["down"] * 5), "ret", "f6", "esc", "right", "right", *(["down"] * 7), "ret", expect="F3 Show all")
+    fresh(vm, "ret", "right", *(["down"] * 5), "ret", "f6", "esc", "right", "right", *(["down"] * 5), "ret", expect="F3 Show all")
     # Internal entries are collapsed. Locate the first disk in the visible view.
     time.sleep(0.5)
     a_index = next(i for i, row in enumerate(screen(vm).display) if "Fixture disk A" in row) - 3

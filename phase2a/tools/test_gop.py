@@ -28,14 +28,13 @@ def run(vm):
     # Accepting the highlighted choice must not change the policy.
     step("09a-accept", "ret", "ret")
     assert (vm.run / "09a-accept.png").read_bytes() == boot
-    step("09b-disks", *["down"] * 4, "ret")
-    step("09c-loaders", "ret")
-    step("09d-move", "f6")
-    step("09e-review", "esc", "esc", "f10")
+    step("09b-priority", "f6")
+    step("09c-details", "f1")
+    step("09e-review", "esc", "f10")
     vm.console_since("Save pending changes?")
     vm.key("esc", "esc", "left", "ret")
     vm.console_since("FIXTURE READY")
-    step("10-manager", "ret", "right", "right", "right", *["down"] * 7, "ret")
+    step("10-manager", "ret", "right", "right", "right", *["down"] * 5, "ret")
     step("11-all", "f3")
     step("12-tools", "esc", "right")
     step("13-browser", "down", "ret")

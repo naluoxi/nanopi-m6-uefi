@@ -16,7 +16,7 @@ def main():
     with Qemu(args.out, args.apps, args.qemu, args.firmware) as vm:
         vm.start("entry-editor")
         vm.console_since("System model", 45)
-        fresh(vm, "right", "right", "right", *(["down"] * 8), "ret", expect="EFI file systems")
+        fresh(vm, "right", "right", "right", *(["down"] * 6), "ret", expect="EFI file systems")
         vm.capture("file-systems")
         fresh(vm, "ret", expect="TARGETB.EFI")
         vm.capture("efi-file-browser")
