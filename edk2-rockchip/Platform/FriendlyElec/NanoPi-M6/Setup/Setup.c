@@ -11,7 +11,7 @@ typedef enum {
   SystemDate, SystemTime,
   CpuPage, UsbPage, OnboardPage, PciePage,
   CpuLittle, CpuBig01, CpuBig23, CpuProfile, CpuDetails,
-  UsbRole, GpuPolicy, NpuPolicy, EmmcPolicy, PcieDetails,
+  UsbRole, GpuPolicy, NpuPolicy, EmmcPolicy, DisplayPolicy, PcieDetails,
   FdtMode,
   TableMode,
   Slot1, Slot2, Slot3, Slot4,
@@ -90,6 +90,7 @@ STATIC CONST ROW mOnboard[] = {
   { L"GPU in OS FDT", GpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
   { L"eMMC Visibility", EmmcPolicy, L"Next boot. Recovery always sees eMMC. Visible and Recovery block runtime NV writes. Hidden also blocks writes until safe storage is available." },
   { L"NPU in OS FDT", NpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
+  { L"HDMI Handoff", DisplayPolicy, L"Mainline FDT, next boot. Use Fixed GOP for kernels without HDMI-QP. Fixed resolution, no native KMS. Recovery is independent." },
 };
 
 STATIC CONST ROW mPcie[] = {
@@ -221,6 +222,9 @@ RowValue (
       break;
     case UsbRole:
       FormatDeviceSetting (Setup, M6_USB_HOST | M6_USB_OTG, Value);
+      break;
+    case DisplayPolicy:
+      FormatDeviceSetting (Setup, M6_FIXED_FB, Value);
       break;
     case EmmcPolicy:
       FormatDeviceSetting (Setup, M6_EMMC_VISIBLE, Value);
@@ -379,6 +383,9 @@ RunAction (
       break;
     case UsbRole:
       DeviceSelect (Setup, M6_USB_HOST | M6_USB_OTG);
+      break;
+    case DisplayPolicy:
+      DeviceSelect (Setup, M6_FIXED_FB);
       break;
     case EmmcPolicy:
       DeviceSelect (Setup, M6_EMMC_VISIBLE);

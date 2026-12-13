@@ -175,7 +175,9 @@ FormatDeviceSetting (
   UINT32 Bits = SettingNumber (Setup, SettingDevices) & Feature;
   CONST CHAR16 *State;
 
-  if (Feature == M6_EMMC_VISIBLE) {
+  if (Feature == M6_FIXED_FB) {
+    State = Bits != 0 ? L"Fixed GOP" : L"Native";
+  } else if (Feature == M6_EMMC_VISIBLE) {
     State = Bits != 0 ? L"Visible" : L"Hidden";
   } else if (Feature == (M6_USB_HOST | M6_USB_OTG)) {
     State = Bits == M6_USB_HOST ? L"Host" : (Bits == M6_USB_OTG ? L"OTG" : L"Tree default");
@@ -192,6 +194,7 @@ DeviceSelect (
   )
 {
   CONST CHAR16 *CONST Usb[] = { L"Tree default", L"Host", L"OTG (gadget-capable)" };
+  CONST CHAR16 *CONST Display[] = { L"Native", L"Fixed GOP" };
   CONST CHAR16 *CONST Storage[] = { L"Hidden", L"Visible" };
   CONST CHAR16 *CONST Device[] = { L"Tree default", L"Disabled" };
   BOOLEAN UsbRole = Feature == (M6_USB_HOST | M6_USB_OTG);
@@ -203,7 +206,9 @@ DeviceSelect (
     Message (&Setup->Console, L"FDT is required", L"Select FDT or ACPI + FDT before editing an OS FDT setting.");
     return;
   }
-  Pick = Feature == M6_EMMC_VISIBLE ?
+  Pick = Feature == M6_FIXED_FB ?
+         PickListAt (&Setup->Console, L"HDMI Handoff", L"Embedded Mainline FDT only. Fixed GOP keeps the firmware video mode.", Display, ARRAY_SIZE (Display)) :
+         Feature == M6_EMMC_VISIBLE ?
          PickListAt (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. Runtime NV writes unavailable.", Storage, ARRAY_SIZE (Storage)) :
          PickListAt (&Setup->Console, UsbRole ? L"USB controller role" :
                      (Feature == M6_GPU_DISABLED ? L"GPU in OS FDT" : L"NPU in OS FDT"),

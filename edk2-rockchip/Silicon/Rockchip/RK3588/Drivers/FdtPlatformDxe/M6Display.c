@@ -107,7 +107,8 @@ int
 M6DescribeDisplay (
   IN CONST VOID                         *Source,
   IN VOID                               *Tree,
-  IN EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE  *Mode
+  IN EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE  *Mode,
+  IN BOOLEAN                            FixedFb
   )
 {
   enum { Vop, Hdmi, Phy };
@@ -122,6 +123,7 @@ M6DescribeDisplay (
   };
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  *Info;
   int                                   Nodes[3];
+  int                                   Mmu;
   int                                   Chosen;
   int                                   Fb;
   int                                   Length;
@@ -184,9 +186,53 @@ M6DescribeDisplay (
     Domains[2 * Index + 1] = Data[1];
   }
 
+  // VOP2 is already fetching physical addresses. A deferred DRM probe
+  // can enable translation before a replacement scanout has been mapped.
+  // Keep only this VOP on the direct DMA path supported by Rockchip DRM.
+  // Validate the dedicated zero-cell provider before touching the link.
+  Mmu = fdt_path_offset (Tree, "/iommu@fdd97e00");
+  if ((Mmu < 0) ||
+      fdt_node_check_compatible (Tree, Nodes[Vop], "rockchip,rk3588-vop") ||
+      fdt_node_check_compatible (Tree, Mmu, "rockchip,rk3588-iommu")) {
+    return -FDT_ERR_BADVALUE;
+  }
+
+  Data = fdt_getprop (Tree, Mmu, "#iommu-cells", &Length);
+  if ((Data == NULL) || (Length != sizeof (*Data)) || (*Data != 0)) {
+    return -FDT_ERR_BADVALUE;
+  }
+
+  Data = fdt_getprop (Tree, Nodes[Vop], "iommus", &Length);
+  if ((Data == NULL) || (Length != sizeof (*Data)) ||
+      (fdt_node_offset_by_phandle (Tree, fdt32_to_cpu (*Data)) != Mmu)) {
+    return -FDT_ERR_BADVALUE;
+  }
+
+  Result = fdt_nop_property (Tree, Nodes[Vop], "iommus");
+  if (Result != 0) {
+    return Result;
+  }
+
   Result = LinkScanoutDomains (Source, Tree, Domains);
   if (Result != 0) {
     return Result;
+  }
+
+  // A kernel with VOP2 but no HDMI-QP can evict simplefb before
+  // discovering it has no connectors. Keep the display master unbound
+  // only on explicit request and only on this validated GOP copy.
+  if (FixedFb) {
+    int Master = fdt_path_offset (Tree, "/display-subsystem");
+
+    if ((Master < 0) ||
+        fdt_node_check_compatible (Tree, Master, "rockchip,display-subsystem")) {
+      return -FDT_ERR_BADVALUE;
+    }
+
+    Result = fdt_setprop_string (Tree, Master, "status", "disabled");
+    if (Result != 0) {
+      return Result;
+    }
   }
 
   Chosen = fdt_path_offset (Tree, "/chosen");

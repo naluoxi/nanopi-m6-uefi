@@ -465,6 +465,7 @@ ApplyPlatformFdtFixups (
 
 // Snapshot before Setup runs. Never change ownership during an OS handoff.
 STATIC BOOLEAN mEmmcVisible;
+STATIC BOOLEAN mFixedFb;
 int M6SetEmmcVisibility (IN VOID *Fdt, IN BOOLEAN Visible);
 
 STATIC
@@ -508,6 +509,7 @@ ApplyM6DevicePolicy (
     return;
   }
 
+  mFixedFb = ((Policy & ~M6_DEVICE_MASK) == 0) && ((Policy & M6_FIXED_FB) != 0);
   mEmmcVisible = ((Policy & ~M6_DEVICE_MASK) == 0) && ((Policy & M6_EMMC_VISIBLE) != 0);
   Status = FdtOpenIntoAlloc (Fdt, &Edited, fdt_totalsize (*Fdt));
   if (EFI_ERROR (Status)) {
@@ -1197,7 +1199,7 @@ NotifyLoadedImage (
   }
 }
 
-int M6DescribeDisplay (CONST VOID *Source, VOID *Tree, EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode);
+int M6DescribeDisplay (CONST VOID *Source, VOID *Tree, EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode, BOOLEAN FixedFb);
 
 STATIC
 VOID
@@ -1224,7 +1226,7 @@ M6ReadyDisplay (
   Size = fdt_totalsize (Tree);
   Copy = AllocateCopyPool (Size, Tree);
   if (Copy != NULL) {
-    if (M6DescribeDisplay (Tree, Copy, Gop->Mode) == 0) {
+    if (M6DescribeDisplay (Tree, Copy, Gop->Mode, mFixedFb) == 0) {
       CopyMem (Tree, Copy, Size);
       gBS->CloseEvent (Event);
     }
