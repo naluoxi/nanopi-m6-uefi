@@ -2,7 +2,7 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
-| HIL.5.5 | Board retest | [Display handoff](hil/DISPLAY-HANDOFF.md) 0a8978b6. Three stock 13.8 virtual optical cold boots, Testing, F11 CLI and XFCE passed. Three physical Debian 13.8 USB cold boots passed. Ubuntu Server 26.04.1 physical USB reached Subiquity with native DRM and HID. |
+| HIL.5.5 | Board tested | [HDMI handoff](hil/DISPLAY-HANDOFF.md) c93ae19c. Fixed GOP default for incomplete KMS, Native selectable. Physical Debian 13.8 graphical installation, XFCE, three final USB cold starts through DHCP, Testing graphical installer, Ubuntu 26.04.1 Server in both modes, F11 and network GRUB. See build-specific results. |
 | 5.4 | Board tested | [Session boot writes](phase5/README.md) enabled. Stock Debian 13.8 and Ubuntu Server 26.04.1 via virtual USB installed with default GRUB registration and booted automatically. Ubuntu Live needed temporary networkd matching correction for DHCP. Debian passed three cold boots, GRUB reinstall and discovery without a fallback. Runtime changes do not survive reset. |
 | 5 | Historical strict mode | [Two-level boot policy](phase5/README.md), eMMC Hidden with F11 override and [Runtime write protection](hil/RUNTIME-EFI.md). Debian 13.8 default NVRAM registration failed. Official installer fallback and no-NVRAM selections completed the install. First reboot and three cold boots passed. |
 | 0 | Accepted offline | Upstream v1.1 pinned, complete baseline build, layout and offline provenance checked. |
