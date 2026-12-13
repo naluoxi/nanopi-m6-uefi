@@ -35,9 +35,77 @@ DisplayClock (
   return 0;
 }
 
+// On the M6 HDMI0 scanout path VO1 needs the VOP producer. Represent this
+// board dependency with the Rockchip subdomain binding. A single reference
+// then holds both domains without a window between virtual-device attach
+// and runtime PM activation. Neither domain is permanently pinned.
+//
+// Source is the immutable published tree. Offsets in Tree change on edits.
+STATIC
+int
+LinkScanoutDomains (
+  IN CONST VOID    *Source,
+  IN VOID          *Tree,
+  IN CONST UINT32  *Domains
+  )
+{
+  int           Pmu;
+  int           Vop;
+  int           Vo1;
+  int           Child;
+  int           Prop;
+  int           Length;
+  CONST UINT32  *Id;
+  CONST CHAR8   *Name;
+  CONST VOID    *Value;
+
+  Pmu = fdt_node_offset_by_phandle (Source, fdt32_to_cpu (Domains[0]));
+  if ((Pmu < 0) || (Domains[0] != Domains[2]) ||
+      fdt_node_check_compatible (Source, Pmu, "rockchip,rk3588-power-controller")) {
+    return -FDT_ERR_BADVALUE;
+  }
+
+  Vop = fdt_subnode_offset (Source, Pmu, "power-domain@24");
+  Vo1 = fdt_subnode_offset (Source, Pmu, "power-domain@26");
+  if ((Vop < 0) || (Vo1 <= Vop) || (fdt_first_subnode (Source, Vo1) != -FDT_ERR_NOTFOUND)) {
+    return -FDT_ERR_BADSTRUCTURE;
+  }
+
+  Id = fdt_getprop (Source, Vop, "reg", &Length);
+  if ((Id == NULL) || (Length != 4) || (*Id != Domains[1]) || (fdt32_to_cpu (*Id) != 24)) {
+    return -FDT_ERR_BADVALUE;
+  }
+
+  Id = fdt_getprop (Source, Vo1, "reg", &Length);
+  if ((Id == NULL) || (Length != 4) || (*Id != Domains[3]) || (fdt32_to_cpu (*Id) != 26)) {
+    return -FDT_ERR_BADVALUE;
+  }
+
+  if (fdt_del_node (Tree, Vo1) != 0) {
+    return -FDT_ERR_BADSTRUCTURE;
+  }
+
+  Child = fdt_add_subnode (Tree, Vop, "power-domain@26");
+  if (Child < 0) {
+    return Child;
+  }
+
+  for (Prop = fdt_first_property_offset (Source, Vo1);
+       Prop >= 0;
+       Prop = fdt_next_property_offset (Source, Prop)) {
+    Value = fdt_getprop_by_offset (Source, Prop, &Name, &Length);
+    if ((Value == NULL) || fdt_setprop (Tree, Child, Name, Value, Length)) {
+      return -FDT_ERR_BADVALUE;
+    }
+  }
+
+  return (Prop == -FDT_ERR_NOTFOUND) ? 0 : Prop;
+}
+
 // Always invoked on a scratch copy. Discard it on any missing dependency.
 int
 M6DescribeDisplay (
+  IN CONST VOID                         *Source,
   IN VOID                               *Tree,
   IN EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE  *Mode
   )
@@ -116,6 +184,12 @@ M6DescribeDisplay (
     Domains[2 * Index + 1] = Data[1];
   }
 
+  Result = LinkScanoutDomains (Source, Tree, Domains);
+  if (Result != 0) {
+    return Result;
+  }
+
+  Chosen = fdt_path_offset (Tree, "/chosen");
   AsciiSPrint (Path, sizeof (Path), "/chosen/framebuffer@%Lx", Mode->FrameBufferBase);
   Reg[0] = cpu_to_fdt64 (Mode->FrameBufferBase);
   Reg[1] = cpu_to_fdt64 (Bytes);
@@ -132,7 +206,7 @@ M6DescribeDisplay (
       fdt_setprop_string (Tree, Fb, "format", "x8r8g8b8") ||
       fdt_setprop_u32 (Tree, Fb, "display", Display) ||
       fdt_setprop (Tree, Fb, "clocks", Clocks, sizeof (Clocks)) ||
-      fdt_setprop (Tree, Fb, "power-domains", Domains, sizeof (Domains)) ||
+      fdt_setprop (Tree, Fb, "power-domains", &Domains[2], 2 * sizeof (UINT32)) ||
       fdt_setprop_u32 (Tree, Chosen, "#address-cells", 2) ||
       fdt_setprop_u32 (Tree, Chosen, "#size-cells", 2) ||
       fdt_setprop_empty (Tree, Chosen, "ranges") ||

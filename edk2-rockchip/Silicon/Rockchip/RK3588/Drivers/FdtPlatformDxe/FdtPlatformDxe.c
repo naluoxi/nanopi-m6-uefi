@@ -1197,7 +1197,7 @@ NotifyLoadedImage (
   }
 }
 
-int M6DescribeDisplay (VOID *Tree, EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode);
+int M6DescribeDisplay (CONST VOID *Source, VOID *Tree, EFI_GRAPHICS_OUTPUT_PROTOCOL_MODE *Mode);
 
 STATIC
 VOID
@@ -1224,7 +1224,7 @@ M6ReadyDisplay (
   Size = fdt_totalsize (Tree);
   Copy = AllocateCopyPool (Size, Tree);
   if (Copy != NULL) {
-    if (M6DescribeDisplay (Copy, Gop->Mode) == 0) {
+    if (M6DescribeDisplay (Tree, Copy, Gop->Mode) == 0) {
       CopyMem (Tree, Copy, Size);
       gBS->CloseEvent (Event);
     }
