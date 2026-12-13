@@ -636,7 +636,7 @@ DrawPage (
   UINTN ScreenRow;
   CHAR16 Main[MAIN_VALUE_COUNT][100];
   CHAR16 Value[100];
-  CHAR16 Label[64];
+  CHAR16 Label[160];
   UINTN Attr;
   UINTN Gap = Console->Columns < 64 ? 0 : (Console->Columns - 48) / 10;
   ACTION Focus = Page->Rows[Row].Action;
@@ -645,10 +645,13 @@ DrawPage (
   BOOLEAN Legend = Split && Console->Rows >= 24;
   UINTN HelpEnd = Legend ? Console->Rows - 13 : Console->Rows - 4;
   CHAR16 Footer[128];
+  CONST CHAR16 *Version = PcdGetPtr (PcdFirmwareVersionString);
+  CONST CHAR16 *Revision = StrStr (Version, L"-g");
 
+  // Keep the complete git describe string on Main.
   UnicodeSPrint (Footer, sizeof (Footer), L"  %s     %s",
                  SettingsChanged (Setup) ? L"* Pending changes" : L"NanoPi M6",
-                 (CHAR16 *)PcdGetPtr (PcdFirmwareVersionString));
+                 Revision != NULL && Revision[2] != 0 ? Revision + 2 : Version);
   DrawFrame (Console, L"", Legend ? Footer : L"Left/Right Tabs  Up/Down Items  Enter Select  Esc Back");
   DrawLine (Console, Console->Rows - 1, 0, Console->Columns, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLUE),
             Legend ? L"" : L"F1 Help  F7 Size  F9 Defaults  F10 Save & Exit");
@@ -779,6 +782,7 @@ RunSetup (
   UINTN TargetCount = 0;
   PAGE ExitPage = mPages[5];
   ROW *ExitRows = NULL;
+  CHAR16 (*Labels)[144] = NULL;
   UINTN Subrow = 0;
   UINTN *Row;
 
@@ -811,23 +815,34 @@ RunSetup (
       M6Decode (&Policy, Item->Pending, Item->PendingSize);
       Targets = M6Candidates (&Policy, AllGroups, Order->Pending, Order->PendingSize / 2, &TargetCount);
       ExitRows = AllocateZeroPool ((ARRAY_SIZE (mExit) + TargetCount) * sizeof (ROW));
+      if (TargetCount > 0) {
+        Labels = AllocatePool (TargetCount * sizeof (*Labels));
+      }
       if (ExitRows != NULL) {
         CopyMem (ExitRows, mExit, sizeof (mExit));
         for (I = 0; I < TargetCount; I++) {
           ROW *Entry = &ExitRows[ARRAY_SIZE (mExit) + I];
           Entry->Label = Targets[I].Description;
+          if (Labels != NULL) {
+            CHAR16 Device[96];
+            CandidateLabel (Targets[I].FilePath, Device, sizeof (Device));
+            UnicodeSPrint (Labels[I], sizeof (*Labels), L"%s  [%s]", Targets[I].Description, Device);
+            Entry->Label = Labels[I];
+          }
           Entry->Action = LiveBoot;
           Entry->Help = L"Boot this entry once. Saved priorities stay unchanged.";
         }
         ExitPage.Rows = ExitRows;
         ExitPage.Count = ARRAY_SIZE (mExit) + TargetCount;
       } else if (Targets != NULL) {
+        if (Labels != NULL) { FreePool (Labels); Labels = NULL; }
         EfiBootManagerFreeLoadOptions (Targets, TargetCount);
         Targets = NULL;
       }
       Rows[5] = MIN (Rows[5], ExitPage.Count - 1);
     }
     if (Tab != 5 && ExitRows != NULL) {
+      if (Labels != NULL) { FreePool (Labels); Labels = NULL; }
       FreePool (ExitRows);
       ExitRows = NULL;
       ExitPage = mPages[5];
@@ -910,6 +925,7 @@ RunSetup (
     }
   }
 
+  if (Labels != NULL) { FreePool (Labels); }
   if (ExitRows != NULL) {
     FreePool (ExitRows);
   }

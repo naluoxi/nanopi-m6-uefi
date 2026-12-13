@@ -18,6 +18,11 @@ NetworkInventory (
   EFI_STATUS Status;
   EFI_HANDLE *Handles;
   UINTN Count;
+  EFI_SIMPLE_NETWORK_PROTOCOL *Seen[32];
+  UINTN Used = 0;
+  UINTN Length = 0;
+  CHAR16 *Summary;
+  UINTN Size;
 
   EfiBootManagerConnectAll ();
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiSimpleNetworkProtocolGuid, NULL, &Count, &Handles);
@@ -26,10 +31,19 @@ NetworkInventory (
     return;
   }
 
-  for (UINTN Index = 0; Index < Count; Index++) {
+  // IP children can publish the same SNP as their physical controller.
+  Size = MIN (Count, ARRAY_SIZE (Seen)) * 320 * sizeof (CHAR16);
+  Summary = AllocateZeroPool (Size);
+  if (Summary == NULL) {
+    FreePool (Handles);
+    StatusMessage (&Setup->Console, L"Network inventory", EFI_OUT_OF_RESOURCES);
+    return;
+  }
+
+  for (UINTN Index = 0; Index < Count && Used < ARRAY_SIZE (Seen); Index++) {
     EFI_SIMPLE_NETWORK_PROTOCOL *Snp;
     EFI_SIMPLE_NETWORK_MODE *Mode;
-    CHAR16 Summary[256];
+    UINTN Previous;
     CHAR16 *Path;
     UINT8 *Mac;
     CONST CHAR16 *Link;
@@ -39,21 +53,33 @@ NetworkInventory (
       continue;
     }
 
+    for (Previous = 0; Previous < Used; Previous++) {
+      if (Seen[Previous] == Snp) {
+        break;
+      }
+    }
+    if (Previous < Used) {
+      continue;
+    }
     Mode = Snp->Mode;
     Mac = Mode->CurrentAddress.Addr;
     Link = !Mode->MediaPresentSupported || Mode->State != EfiSimpleNetworkInitialized ? L"Unknown before initialization" :
            Mode->MediaPresent ? L"Up" : L"Down";
     Path = ConvertDevicePathToText (DevicePathFromHandle (Handles[Index]), TRUE, TRUE);
-    UnicodeSPrint (Summary, sizeof (Summary),
-                   L"Ethernet %u of %u\r\nMAC %02x:%02x:%02x:%02x:%02x:%02x\r\nLink: %s\r\n%s",
-                   Index + 1, Count, Mac[0], Mac[1], Mac[2], Mac[3], Mac[4], Mac[5], Link,
+    Seen[Used++] = Snp;
+    Length += UnicodeSPrint (Summary + Length, Size - Length * sizeof (CHAR16),
+                   L"%sEthernet %u\r\nMAC %02x:%02x:%02x:%02x:%02x:%02x\r\nLink: %s\r\n%s",
+                   Used > 1 ? L"\r\n\r\n" : L"", Used, Mac[0], Mac[1], Mac[2], Mac[3], Mac[4], Mac[5], Link,
                    Path == NULL ? L"Device path unavailable" : Path);
-    Message (&Setup->Console, L"Ethernet controller status", Summary);
+
     if (Path != NULL) {
       FreePool (Path);
     }
   }
   FreePool (Handles);
+  Message (&Setup->Console, L"Ethernet controller status",
+           Used > 0 ? Summary : L"No Ethernet interface reported a valid address.");
+  FreePool (Summary);
 }
 
 VOID

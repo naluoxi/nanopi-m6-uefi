@@ -6,6 +6,7 @@
 #include "Setup.h"
 #include "RecoveryPath.h"
 #include <Protocol/DiskInfo.h>
+#include <Protocol/BlockIo.h>
 #include <Protocol/ComponentName2.h>
 #include <Protocol/NvmExpressPassthru.h>
 
@@ -167,7 +168,7 @@ EFI_STATUS
 MoveOption (
   IN OUT SETTING *Order,
   IN UINT16 Number,
-  IN BOOLEAN Earlier
+  IN UINT16 Neighbor
   )
 {
   UINT16 *Numbers;
@@ -191,11 +192,12 @@ MoveOption (
     return EFI_NOT_FOUND;
   }
 
-  if ((Earlier && Index == 0) || (!Earlier && Index + 1 == Count)) {
-    return EFI_SUCCESS;
+  for (To = 0; To < Count && Numbers[To] != Neighbor; To++) {
+  }
+  if (To == Count) {
+    return EFI_NOT_FOUND;
   }
 
-  To = Earlier ? Index - 1 : Index + 1;
   Numbers[Index] = Numbers[To];
   Numbers[To] = Number;
   return EFI_SUCCESS;
@@ -510,30 +512,64 @@ MissingPartition (EFI_DEVICE_PATH_PROTOCOL *Path, EFI_HANDLE *Handles, UINTN Cou
   return FALSE;
 }
 
-STATIC VOID
+// Resolve short-form HD paths against present partitions, then take the
+// longest whole-disk path prefix. A partition handle is not the physical disk.
+STATIC EFI_HANDLE
+DiskLabel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Device, UINTN Size, UINTN *Partition)
+{
+  EFI_HANDLE *Handles = NULL;
+  EFI_HANDLE Disk = NULL;
+  EFI_DEVICE_PATH_PROTOCOL *Full = Path;
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+  EFI_BLOCK_IO_PROTOCOL *Block;
+  UINTN Count = 0;
+  UINTN Prefix = 0;
+  UINTN Length;
+  UINTN I;
+  CHAR16 Model[48] = {0};
+  CHAR16 Base[72];
+
+  *Partition = 0;
+  if (!EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles))) {
+    MissingPartition (Path, Handles, Count, &Full);
+    for (I = 0; I < Count; I++) {
+      Node = DevicePathFromHandle (Handles[I]);
+      if (Node == NULL || EFI_ERROR (gBS->HandleProtocol (Handles[I], &gEfiBlockIoProtocolGuid, (VOID **)&Block)) ||
+          Block->Media == NULL || Block->Media->LogicalPartition || !Block->Media->MediaPresent) {
+        continue;
+      }
+      Length = GetDevicePathSize (Node) - sizeof (*Node);
+      if (Length > Prefix && Length < GetDevicePathSize (Full) && CompareMem (Node, Full, Length) == 0) {
+        Disk = Handles[I];
+        Prefix = Length;
+      }
+    }
+    FreePool (Handles);
+  }
+  for (Node = Full; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+    if (DevicePathType (Node) == MEDIA_DEVICE_PATH && DevicePathSubType (Node) == MEDIA_HARDDRIVE_DP &&
+        DevicePathNodeLength (Node) == sizeof (HARDDRIVE_DEVICE_PATH)) {
+      *Partition = ((HARDDRIVE_DEVICE_PATH *)Node)->PartitionNumber;
+      break;
+    }
+  }
+  Node = Disk ? DevicePathFromHandle (Disk) : Full;
+  DescribeDevice (Node, NULL, Base, sizeof (Base));
+  NvmeModel (Node, Model, ARRAY_SIZE (Model));
+  UnicodeSPrint (Device, Size, L"%s%s%s", Base, Model[0] ? L" / " : L"", Model);
+  return Disk;
+}
+
+VOID
 CandidateLabel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Device, UINTN Size)
 {
-  EFI_DEVICE_PATH_PROTOCOL *Node;
-  CHAR16 Base[72];
-  UINT32 Signature;
-  HARDDRIVE_DEVICE_PATH *Hd;
-
-  DescribeDevice (Path, NULL, Device, Size);
-  for (Node = Path; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
-    if (DevicePathType (Node) != MEDIA_DEVICE_PATH || DevicePathSubType (Node) != MEDIA_HARDDRIVE_DP ||
-        DevicePathNodeLength (Node) != sizeof (*Hd)) {
-      continue;
-    }
-    Hd = (HARDDRIVE_DEVICE_PATH *)Node;
-    Signature = ReadUnaligned32 ((UINT32 *)Hd->Signature);
-    StrCpyS (Base, ARRAY_SIZE (Base), Device);
-    NvmeModel (Path, Base, ARRAY_SIZE (Base));
-    if (StrCmp (Base, L"EFI device") == 0) {
-      UnicodeSPrint (Device, Size, L"Partition %u, ID %08x", Hd->PartitionNumber, Signature);
-    } else {
-      UnicodeSPrint (Device, Size, L"%s, Partition %u", Base, Hd->PartitionNumber);
-    }
-    break;
+  UINTN Partition;
+  CHAR16 Base[128];
+  DiskLabel (Path, Base, sizeof (Base), &Partition);
+  if (Partition != 0) {
+    UnicodeSPrint (Device, Size, L"%s, P%u", Base, Partition);
+  } else {
+    UnicodeSPrint (Device, Size, L"%s", Base);
   }
 }
 
@@ -566,7 +602,7 @@ BootItems (
   CONST UINTN ShellItem = MAX_UINTN - 1;
   CONST UINTN RecoveryItem = MAX_UINTN - 2;
   EFI_DEVICE_PATH_PROTOCOL *RecoveryPath = NULL;
-  CHAR16 Device[72];
+  CHAR16 (*Labels)[96];
   UINTN Follow = MAX_UINTN;
   CHAR16 Line[140];
   EFI_INPUT_KEY Key;
@@ -616,16 +652,22 @@ BootItems (
       break;
     }
 
+    Labels = AllocateZeroPool (MAX (Count, 1) * sizeof (*Labels));
+    if (Labels == NULL) {
+      FreePool (Mapping);
+      EfiBootManagerFreeLoadOptions (Options, Count);
+      break;
+    }
     Used = 0;
     Handles = NULL;
     HandleCount = 0;
     Hidden = 0;
-    if (Mode == PickManage) {
+    if (Mode != PickDirect) {
       gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &HandleCount, &Handles);
     }
     for (Index = 0; Index < Count; Index++) {
       Option = &Options[Index];
-      if (Mode == PickManage && (Protected (Option) || MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved))) {
+      if (Mode != PickDirect && ((Mode == PickManage && Protected (Option)) || MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved))) {
         Hidden++;
         if (!ShowAll) {
           continue;
@@ -642,6 +684,11 @@ BootItems (
       if (Mode == PickManage || (!Protected (Option) &&
           (Mode != PickDirect || (Option->Attributes & LOAD_OPTION_ACTIVE) != 0))) {
         Mapping[Used++] = Index;
+        if (Mode != PickDirect && MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved)) {
+          UnicodeSPrint (Labels[Index], sizeof (*Labels), L"Missing disk %08x", M6Identity (Option->FilePath));
+        } else {
+          CandidateLabel (Option->FilePath, Labels[Index], sizeof (*Labels));
+        }
         if (Mode == PickDirect && IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
           ShellListed = TRUE;
         }
@@ -677,7 +724,7 @@ BootItems (
     DrawFrame (Console, Mode == PickManage ? L"Boot Manager / BootOrder" :
                (Mode == PickNext ? L"Select BootNext" : L"F12 One-time Boot Menu"),
                Mode == PickManage ? Hint :
-                 (Mode == PickNext ? L"Up/Down Select    Enter Choose    Esc Back" :
+                 (Mode == PickNext ? L"Up/Down Select    Enter Choose    F3 Toggle offline    Esc Back" :
                                      L"Up/Down Select  Enter Boot  F1 Details  F5 Rescan  Esc Back"));
     while (!Done && !Refresh) {
       for (Row = 0; Row < Visible; Row++) {
@@ -694,21 +741,19 @@ BootItems (
         } else if (Index < Used) {
           Option = &Options[Mapping[Index]];
           if (Mode == PickDirect) {
-            CandidateLabel (Option->FilePath, Device, sizeof (Device));
             if (IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
               StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
             } else {
-              UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Device);
+              UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Labels[Mapping[Index]]);
             }
           } else {
             Offline = MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved);
-            CandidateLabel (Resolved, Device, sizeof (Device));
             UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s  -  %s",
                          Option->OptionNumber,
                          Offline ?
                          L"Offline" : Protected (Option) ? L"Firmware" :
                          (Automatic (Option) ? L"Auto" : ((Option->Attributes & LOAD_OPTION_ACTIVE) ? L"On" : L"Off")),
-                           Option->Description, Device);
+                           Option->Description, Labels[Mapping[Index]]);
           }
         }
 
@@ -720,7 +765,7 @@ BootItems (
       Key = ReadKey (Console);
       if (Key.ScanCode == SCAN_ESC) {
         Done = TRUE;
-      } else if (Mode == PickManage && Key.ScanCode == SCAN_F3) {
+      } else if (Mode != PickDirect && Key.ScanCode == SCAN_F3) {
         ShowAll = !ShowAll;
         Selected = 0;
         Refresh = TRUE;
@@ -769,7 +814,14 @@ BootItems (
                  (Key.ScanCode == SCAN_F5 || Key.ScanCode == SCAN_F6)) {
         Option = &Options[Mapping[Selected]];
         Number = (UINT16)Option->OptionNumber;
-        Status = Protected (Option) ? EFI_ACCESS_DENIED : MoveOption (&Setup->Settings[SettingOrder], Number, Key.ScanCode == SCAN_F5);
+        if ((Key.ScanCode == SCAN_F5 && Selected == 0) ||
+            (Key.ScanCode == SCAN_F6 && Selected + 1 >= Used - 1)) {
+          continue;
+        }
+        Index = Mapping[Key.ScanCode == SCAN_F5 ? Selected - 1 : Selected + 1];
+        Status = Protected (Option) || Index >= Count || Protected (&Options[Index]) ?
+                 EFI_ACCESS_DENIED : MoveOption (&Setup->Settings[SettingOrder], Number,
+                                                (UINT16)Options[Index].OptionNumber);
         if (EFI_ERROR (Status)) {
           StatusMessage (Console, L"Cannot move this entry", Status);
         } else {
@@ -785,6 +837,7 @@ BootItems (
     if (Handles != NULL) {
       FreePool (Handles);
     }
+    FreePool (Labels);
     FreePool (Mapping);
     EfiBootManagerFreeLoadOptions (Options, Count);
   } while (!Done);
@@ -855,6 +908,72 @@ SwapPriority (SETUP *Setup, UINTN Group, EFI_BOOT_MANAGER_LOAD_OPTION *List,
   return PendingSet (Item, sizeof (New), &New);
 }
 
+typedef struct {
+  EFI_HANDLE Disk;
+  CHAR16     Label[100];
+  UINTN      Partition;
+  UINTN      Group;
+} DISK_ROW;
+
+STATIC VOID
+OrderView (SETUP *Setup, UINTN Group, EFI_BOOT_MANAGER_LOAD_OPTION *List,
+           UINTN Count, DISK_ROW *Rows, UINTN *View, UINTN Length, CONST CHAR16 *Title)
+{
+  SETUP_CONSOLE *C = &Setup->Console;
+  UINTN Selected = 0;
+  UINTN First = 0;
+  UINTN Visible = C->Rows - 7;
+  UINTN I;
+  UINTN From;
+  UINTN To;
+  UINTN At;
+  CHAR16 Line[200];
+  CHAR16 Part[20];
+  EFI_INPUT_KEY Key;
+  EFI_STATUS Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION Temp;
+  DISK_ROW TmpRow;
+
+  for (;;) {
+    DrawFrame (C, Title, L"Up/Down Select   F5/F6 Move   Enter Details   Esc Back");
+    for (I = First; I < MIN (Length, First + Visible); I++) {
+      At = View[I];
+      Part[0] = 0;
+      if (Rows[At].Partition) {
+        UnicodeSPrint (Part, sizeof (Part), L"P%u  ", Rows[At].Partition);
+      }
+      UnicodeSPrint (Line, sizeof (Line), L"#%u  %s%s  [%s]  %s", At + 1, Part, List[At].Description,
+                     List[At].OptionNumber == LoadOptionNumberUnassigned ? L"Detected" : L"Saved", Rows[At].Label);
+      DrawLine (C, I-First+3, 2, C->Columns-4, EFI_TEXT_ATTR (I == Selected ? EFI_WHITE : EFI_BLACK,
+                I == Selected ? EFI_BLUE : EFI_LIGHTGRAY), Line);
+    }
+    Key = ReadKey (C);
+    From = View[Selected];
+    if (Key.ScanCode == SCAN_ESC) {
+      return;
+    }
+    if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN || Key.ScanCode == SCAN_F1) {
+      ShowBootDetails (C, &List[From], List[From].FilePath, List[From].Description);
+    } else if ((Key.ScanCode == SCAN_F5 && Selected) || (Key.ScanCode == SCAN_F6 && Selected + 1 < Length)) {
+      To = View[Key.ScanCode == SCAN_F5 ? Selected - 1 : Selected + 1];
+      Status = SwapPriority (Setup, Group, List, Count, From, To);
+      if (EFI_ERROR (Status)) {
+        StatusMessage (C, L"Move failed", Status);
+      } else {
+        Temp = List[To];
+        List[To] = List[From];
+        List[From] = Temp;
+        TmpRow = Rows[To];
+        Rows[To] = Rows[From];
+        Rows[From] = TmpRow;
+        MoveSelection (&Selected, &First, Length, Visible, To < From ? SCAN_UP : SCAN_DOWN);
+      }
+    } else {
+      MoveSelection (&Selected, &First, Length, Visible, Key.ScanCode);
+    }
+  }
+}
+
 VOID
 Priorities (SETUP *Setup, UINTN Group)
 {
@@ -864,54 +983,73 @@ Priorities (SETUP *Setup, UINTN Group)
   SETTING *Item = &Setup->Settings[SettingPriority];
   M6_POLICY Policy;
   UINTN Count;
-  UINTN Selected = 0;
-  UINTN First = 0;
-  UINTN Visible = C->Rows - 7;
   UINTN I;
-  UINTN To;
-  CHAR16 Device[72];
-  CHAR16 Line[160];
-  EFI_INPUT_KEY Key;
-  EFI_STATUS Status;
+  UINTN J;
+  UINTN Devices = 0;
+  UINTN Selected = 0;
+  UINTN Length;
+  UINTN *View;
+  DISK_ROW *Rows;
+  CHAR16 (*Names)[120];
+  CONST CHAR16 **Menu;
   EFI_BOOT_MANAGER_LOAD_OPTION *List;
-  EFI_BOOT_MANAGER_LOAD_OPTION Temp;
 
   M6Decode (&Policy, Item->Pending, Item->PendingSize);
   EfiBootManagerConnectAll ();
   List = M6Candidates (&Policy, Group, Order->Pending, Order->PendingSize / 2, &Count);
-  if (!List) {
+  if (List == NULL) {
     Message (C, Titles[Group], L"No active candidates available. Class preference is retained.");
     return;
   }
-  for (;;) {
-    DrawFrame (C, Titles[Group], L"Up/Down Select   F5/F6 Move   Enter Details   Esc Back");
-    for (I = First; I < MIN (Count, First + Visible); I++) {
-      CandidateLabel (List[I].FilePath, Device, sizeof (Device));
-      UnicodeSPrint (Line, sizeof (Line), L"#%u  %s  [%s] %s", I+1, List[I].Description, Device,
-                     List[I].OptionNumber == LoadOptionNumberUnassigned ? L"Detected" : L"Saved");
-      DrawLine (C, I-First+3, 2, C->Columns-4, EFI_TEXT_ATTR (I == Selected ? EFI_WHITE : EFI_BLACK,
-                I == Selected ? EFI_BLUE : EFI_LIGHTGRAY), Line);
+  View = AllocatePool (Count * sizeof (*View));
+  Rows = AllocateZeroPool (Count * sizeof (*Rows));
+  Names = AllocatePool ((Count + 1) * sizeof (*Names));
+  Menu = AllocatePool ((Count + 1) * sizeof (*Menu));
+  if (View == NULL || Rows == NULL || Names == NULL || Menu == NULL) {
+    StatusMessage (C, Titles[Group], EFI_OUT_OF_RESOURCES);
+    goto Done;
+  }
+  Menu[0] = L"All devices - change overall order";
+  for (I = 0; I < Count; I++) {
+    Rows[I].Disk = DiskLabel (List[I].FilePath, Rows[I].Label, sizeof (Rows[I].Label), &Rows[I].Partition);
+    if (Group == NetGroup || Rows[I].Disk == NULL) {
+      continue;
     }
-    Key = ReadKey (C);
-    if (Key.ScanCode == SCAN_ESC) {
-      break;
+    for (J = 0; J < I && Rows[J].Disk != Rows[I].Disk; J++) {
     }
-    if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN || Key.ScanCode == SCAN_F1) {
-      ShowBootDetails (C, &List[Selected], List[Selected].FilePath, List[Selected].Description);
-    } else if ((Key.ScanCode == SCAN_F5 && Selected) || (Key.ScanCode == SCAN_F6 && Selected+1 < Count)) {
-      To = Key.ScanCode == SCAN_F5 ? Selected-1 : Selected+1;
-      Status = SwapPriority (Setup, Group, List, Count, Selected, To);
-      if (EFI_ERROR (Status)) {
-        StatusMessage (C, L"Move failed", Status);
-      } else {
-        Temp = List[To];
-        List[To] = List[Selected];
-        List[Selected] = Temp;
-        MoveSelection (&Selected, &First, Count, Visible, To < Selected ? SCAN_UP : SCAN_DOWN);
-      }
+    if (J == I) {
+      Devices++;
+      UnicodeSPrint (Names[Devices], sizeof (*Names), L"Drive %u   %s", Devices, Rows[I].Label);
+      Menu[Devices] = Names[Devices];
+      Rows[I].Group = Devices;
     } else {
-      MoveSelection (&Selected, &First, Count, Visible, Key.ScanCode);
+      Rows[I].Group = Rows[J].Group;
     }
   }
+  if (Devices != 0) {
+    Selected = 1;
+  }
+  do {
+    if (Devices != 0) {
+      Selected = Choose (C, Titles[Group], L"Choose a drive to order its loaders, or edit the complete class.", Menu, Devices + 1, Selected);
+      if (Selected == MAX_UINTN) {
+        break;
+      }
+    }
+    Length = 0;
+    for (I = 0; I < Count; I++) {
+      if (!Selected || Rows[I].Group == Selected) {
+        View[Length++] = I;
+      }
+    }
+    if (Length) {
+      OrderView (Setup, Group, List, Count, Rows, View, Length, Selected ? Menu[Selected] : Titles[Group]);
+    }
+  } while (Devices != 0);
+Done:
+  if (Menu) { FreePool (Menu); }
+  if (Names) { FreePool (Names); }
+  if (Rows) { FreePool (Rows); }
+  if (View) { FreePool (View); }
   EfiBootManagerFreeLoadOptions (List, Count);
 }
