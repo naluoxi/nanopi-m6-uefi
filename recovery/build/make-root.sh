@@ -36,11 +36,13 @@ if [[ ${RECOVERY_REUSE_ROOT:-0} != 1 ]]; then
     mkdir "$root"
     mmdebstrap --architectures=arm64 --mode=root --variant=minbase \
         --aptopt='APT::Install-Recommends "false"' --include="$include" trixie "$root" \
-        "$source_type $mirror trixie main" "$source_type $mirror trixie-backports main" \
+        "$source_type $mirror trixie main non-free-firmware" "$source_type $mirror trixie-backports main" \
         "$source_type $security trixie-security main" \
         "$source_type $mirror trixie-updates main"
 else
     chroot "$root" dpkg-query -W live-boot >/dev/null
+    # Migrate pre-6.6 caches without changing the mirror or snapshot.
+    sed -i -E '/^deb .* trixie main$/s/$/ non-free-firmware/' "$root/etc/apt/sources.list"
 fi
 export DEBIAN_FRONTEND=noninteractive
 cp --remove-destination -L /etc/resolv.conf "$root/etc/resolv.conf"
@@ -70,6 +72,13 @@ if [[ ${RECOVERY_REUSE_ROOT:-0} == 1 ]]; then
     chroot "$root" apt-get -y --no-install-recommends install "${packages[@]}"
 fi
 chroot "$root" apt-get -y -t trixie-backports --no-install-recommends install linux-image-arm64
+for name in BT_RAM_CODE_MT7922_1_1_hdr WIFI_MT7922_patch_mcu_1_1_hdr WIFI_RAM_CODE_MT7922_1; do
+    file="$root/usr/lib/firmware/mediatek/$name.bin"
+    if [[ ! -s "$file" && ! -s "$file.zst" && ! -s "$file.xz" ]]; then
+        echo "Missing MediaTek firmware: $name" >&2
+        exit 1
+    fi
+done
 kernel=$(find "$root/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)
 test -n "$kernel"
 printf '%s\n' "$kernel" > "$out/kernel-release.txt"

@@ -79,3 +79,4 @@ file
 tree
 coreutils
 console-setup
+firmware-mediatek
