@@ -142,8 +142,7 @@ CpuSelect (
       Choices[Count++] = RateLabels[Rate];
     }
   }
-  Pick = Choose (&Setup->Console, Cluster == M6_CLUSTER_COUNT ? L"CPU Profile" : mClusterNames[Cluster],
-                    L"Applies next restart in firmware only. Linux manages CPUFreq.", Choices, Count, Current);
+  Pick = Choose (&Setup->Console, Cluster == M6_CLUSTER_COUNT ? L"CPU Profile" : mClusterNames[Cluster], Choices, Count, Current);
   if (Pick == MAX_UINTN) {
     return;
   }
@@ -212,12 +211,11 @@ DeviceSelect (
   }
   Policy = SettingNumber (Setup, SettingDevices) & Feature;
   Pick = Feature == M6_NATIVE_KMS ?
-         Choose (&Setup->Console, L"HDMI Handoff", L"Embedded Mainline FDT only. Fixed GOP keeps the firmware video mode.", Display, ARRAY_SIZE (Display), Policy != 0) :
+         Choose (&Setup->Console, L"HDMI Handoff", Display, ARRAY_SIZE (Display), Policy != 0) :
          Feature == M6_EMMC_VISIBLE ?
-         Choose (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. OS boot edits cannot persist.", Storage, ARRAY_SIZE (Storage), Policy != 0) :
+         Choose (&Setup->Console, L"eMMC Visibility", Storage, ARRAY_SIZE (Storage), Policy != 0) :
          Choose (&Setup->Console, UsbRole ? L"USB controller role" :
                      (Feature == M6_GPU_DISABLED ? L"GPU in OS FDT" : L"NPU in OS FDT"),
-                    L"Applies to the embedded OS FDT on the next restart.",
                     UsbRole ? Usb : Device, UsbRole ? ARRAY_SIZE (Usb) : ARRAY_SIZE (Device),
                     UsbRole && Policy == M6_USB_OTG ? 2 : (Policy != 0));
   if (Pick == MAX_UINTN) {

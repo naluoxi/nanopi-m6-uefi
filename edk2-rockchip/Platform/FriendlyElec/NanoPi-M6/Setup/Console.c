@@ -364,7 +364,7 @@ Message (SETUP_CONSOLE *Console, CONST CHAR16 *Title, CONST CHAR16 *Text)
 }
 
 UINTN
-Choose (SETUP_CONSOLE *C, CONST CHAR16 *Title, CONST CHAR16 *Hint,
+Choose (SETUP_CONSOLE *C, CONST CHAR16 *Title,
         CONST CHAR16 *CONST *Items, UINTN Count, UINTN Current)
 {
   DIALOG Box;
@@ -372,7 +372,6 @@ Choose (SETUP_CONSOLE *C, CONST CHAR16 *Title, CONST CHAR16 *Hint,
   UINTN Pick = Current < Count ? Current : 0;
   UINTN First = 0;
   UINTN Width = MAX (32, StrLen (Title) + 8);
-  UINTN Lines;
   UINTN Rows;
   UINTN I;
 
@@ -382,17 +381,13 @@ Choose (SETUP_CONSOLE *C, CONST CHAR16 *Title, CONST CHAR16 *Hint,
   for (I = 0; I < Count; I++) {
     Width = MAX (Width, StrLen (Items[I]) + 8);
   }
-  Width = MIN (C->Columns - 6, Hint == NULL ? Width : MAX (Width, 48));
-  Lines = Hint == NULL ? 0 : MIN (3, DrawWrapped (C, 0, 0, Width - 4, 0, Hint, 0)) + 1;
-  Rows = MIN (Count, C->Rows - Lines - 7);
-  DialogOpen (C, &Box, Title, Width, Rows + Lines + 4);
-  if (Hint != NULL) {
-    DrawWrapped (C, Box.Top, Box.Left, Box.Width, Lines - 1, Hint, 0);
-  }
+  Width = MIN (C->Columns - 6, Width);
+  Rows = MIN (Count, C->Rows - 7);
+  DialogOpen (C, &Box, Title, Width, Rows + 4);
   MoveSelection (&Pick, &First, Count, Rows, SCAN_NULL);
   for (;;) {
     for (I = 0; I < Rows; I++) {
-      DrawLine (C, Box.Top + Lines + I, Box.Left, Box.Width,
+      DrawLine (C, Box.Top + I, Box.Left, Box.Width,
                 First + I == Pick ? SELECTED : CONTENT, Items[First + I]);
     }
     Key = ReadKey (C);
@@ -430,13 +425,12 @@ EditText (
   UINTN Start;
 
   DIALOG Box;
-  DialogOpen (Console, &Box, Title, MIN (Console->Columns - 6, 68), 7);
+  DialogOpen (Console, &Box, Title, MIN (Console->Columns - 6, 68), 5);
   Length = StrLen (Text);
   for (;;) {
     Start = Length >= Box.Width ? Length - Box.Width + 1 : 0;
     DrawLine (Console, Box.Top, Box.Left, Box.Width, SELECTED, Text + Start);
     DrawLine (Console, Box.Top, Box.Left + Length - Start, 1, SELECTED, L"_");
-    DrawLine (Console, Box.Top + 2, Box.Left, Box.Width, CONTENT, L"Enter Accept    Esc Cancel");
     Key = ReadKey (Console);
     if (Key.ScanCode == SCAN_ESC || Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
       DialogClose (Console, &Box);

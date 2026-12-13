@@ -86,7 +86,7 @@ VOID CloseDisplay (SETUP_CONSOLE *Console);
 VOID Present (SETUP_CONSOLE *Console);
 VOID Invalidate (SETUP_CONSOLE *Console);
 VOID Zoom (SETUP_CONSOLE *Console);
-UINTN Choose (SETUP_CONSOLE *Console, CONST CHAR16 *Title, CONST CHAR16 *Hint, CONST CHAR16 *CONST *Items, UINTN Count, UINTN Current);
+UINTN Choose (SETUP_CONSOLE *Console, CONST CHAR16 *Title, CONST CHAR16 *CONST *Items, UINTN Count, UINTN Current);
 EFI_STATUS ConsoleOpen (OUT SETUP_CONSOLE *Console);
 VOID ToggleConsoleMode (IN OUT SETUP_CONSOLE *Console);
 VOID DrawLine (IN SETUP_CONSOLE *Console, IN UINTN Row, IN UINTN Col, IN UINTN Width, IN UINTN Attr, IN CONST CHAR16 *Text);

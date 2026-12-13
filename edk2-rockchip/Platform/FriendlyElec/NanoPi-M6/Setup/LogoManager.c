@@ -237,7 +237,7 @@ LogoManager (
         Message (&Setup->Console, L"Logo metadata", State);
         break;
       case 2:
-        Choice = Choose (&Setup->Console, L"Boot logo mode", NULL, mModes, ARRAY_SIZE (mModes), SettingNumber (Setup, SettingLogo));
+        Choice = Choose (&Setup->Console, L"Boot logo mode", mModes, ARRAY_SIZE (mModes), SettingNumber (Setup, SettingLogo));
         if (Choice != MAX_UINTN) {
           SetMode (Setup, (UINT32)Choice);
         }

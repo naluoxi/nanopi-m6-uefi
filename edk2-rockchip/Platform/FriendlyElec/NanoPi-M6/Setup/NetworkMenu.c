@@ -130,7 +130,7 @@ NetworkMenu (
     }
 
     UINTN Choice = PickListAt (&Setup->Console, L"Network Configuration",
-                               L"iPXE and EDK2 use separate preboot stacks. Linux settings are unchanged.",
+                               NULL,
                                Items, ARRAY_SIZE (Items), &Cursor);
     if (Choice == MAX_UINTN) {
       return;
@@ -148,7 +148,7 @@ NetworkMenu (
       continue;
     }
     if (Choice == 11) {
-      UINTN Selected = Choose (&Setup->Console, L"iPXE boot method", NULL, BootModes, ARRAY_SIZE (BootModes), Policy.BootMode);
+      UINTN Selected = Choose (&Setup->Console, L"iPXE boot method", BootModes, ARRAY_SIZE (BootModes), Policy.BootMode);
       if (Selected == MAX_UINTN) {
         continue;
       }

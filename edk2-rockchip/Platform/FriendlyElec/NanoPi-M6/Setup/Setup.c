@@ -70,7 +70,7 @@ STATIC CONST ROW mAdvanced[] = {
   { L"USB Configuration", UsbPage, L"Configure the OS FDT USB dual-role controller." },
   { L"Onboard Devices", OnboardPage, L"Control eMMC, GPU and NPU visibility in the embedded OS FDT." },
   { L"PCIe Configuration", PciePage, L"Inspect fixed board wiring and firmware support." },
-  { L"Network Configuration", Network, L"Configure the embedded iPXE client and inspect firmware Ethernet interfaces." },
+  { L"Network Configuration", Network, L"iPXE and UEFI use separate network settings. Linux is unaffected." },
   { L"Device Tree Configuration", TreePage, L"Select the embedded tree and OS configuration tables." },
   { L"Hardware Monitor", CpuDetails, L"Read current SCMI clocks and regulator setpoints." },
 };
@@ -82,21 +82,21 @@ STATIC CONST ROW mTree[] = {
 
 STATIC CONST ROW mCpu[] = {
   { L"CPU Information", CpuDetails, L"View cluster topology, live SCMI frequencies, available rates and regulator readings." },
-  { L"CPU Profile", CpuProfile, L"Apply a preset to all clusters at next restart. Firmware only; Linux manages CPUFreq." },
-  { L"Cortex-A55 (CPUL)", CpuLittle, L"Select a supported firmware cap for the little cluster. Applies next restart." },
-  { L"Cortex-A76 (CPUB01)", CpuBig01, L"Select a supported firmware cap for the first big cluster. Applies next restart." },
-  { L"Cortex-A76 (CPUB23)", CpuBig23, L"Select a supported firmware cap for the second big cluster. Applies next restart." },
+  { L"CPU Profile", CpuProfile, L"All clusters, next boot. Linux controls CPUFreq." },
+  { L"Cortex-A55 (CPUL)", CpuLittle, L"Firmware limit on next boot. Linux controls CPUFreq." },
+  { L"Cortex-A76 (CPUB01)", CpuBig01, L"Firmware limit on next boot. Linux controls CPUFreq." },
+  { L"Cortex-A76 (CPUB23)", CpuBig23, L"Firmware limit on next boot. Linux controls CPUFreq." },
 };
 
 STATIC CONST ROW mUsb[] = {
-  { L"Dual-role controller", UsbRole, L"Tree default, Host, or OTG for Linux. Applies on the next restart to the embedded FDT. UEFI and ACPI unchanged." },
+  { L"Dual-role controller", UsbRole, L"Linux USB role on next FDT boot. UEFI and ACPI are unaffected." },
 };
 
 STATIC CONST ROW mOnboard[] = {
-  { L"GPU in OS FDT", GpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
-  { L"eMMC Visibility", EmmcPolicy, L"Next boot. Recovery always sees eMMC. This controls OS access. Runtime boot edits are session-only when compatibility is enabled." },
-  { L"NPU in OS FDT", NpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
-  { L"HDMI Handoff", DisplayPolicy, L"Mainline FDT, next boot. Fixed GOP keeps one mode. Choose Native for KMS with HDMI-QP drivers. Recovery is independent." },
+  { L"GPU in OS FDT", GpuPolicy, L"Controls Linux detection on the next FDT boot." },
+  { L"eMMC Visibility", EmmcPolicy, L"OS access on next FDT boot. Recovery always sees eMMC. OS boot edits cannot persist." },
+  { L"NPU in OS FDT", NpuPolicy, L"Controls Linux detection on the next FDT boot." },
+  { L"HDMI Handoff", DisplayPolicy, L"Mainline FDT, next boot. Fixed GOP keeps one mode. Native requires HDMI-QP drivers." },
 };
 
 STATIC CONST ROW mPcie[] = {
@@ -117,12 +117,12 @@ STATIC CONST CHAR16 *CONST mClasses[] = { L"Disabled", L"UEFI Hard Disk", L"UEFI
 
 STATIC CONST ROW mBoot[] = {
   { L"Network Boot Priorities", NetPriorities, L"Order the available UEFI network boot methods." },
-  { L"Boot Manager / BootOrder", BootOrder, L"F5/F6 edit BootOrder within each class. Class slots take precedence." },
+  { L"Boot Manager / BootOrder", BootOrder, L"BootOrder ranks entries within each class. Fixed loaders take precedence." },
   { L"Add EFI boot entry", CreateEntry, L"Browse an EFI file. The confirmed new entry is written immediately." },
   { L"BootNext", NextBoot, L"Stage one standard EFI boot option for a subsequent boot." },
-  { L"Boot timeout (seconds)", Timeout, L"F5 decreases and F6 increases. Zero disables the BDS delay." },
+  { L"Boot timeout (seconds)", Timeout, L"Delay before automatic boot. Zero skips the delay." },
   { L"Boot Override", Override, L"Start an EFI entry now without editing BootOrder." },
-  { L"Runtime Boot Compatibility", Compatibility, L"Runtime Boot Variable Compatibility. Allow OS Boot#### and BootOrder edits in RAM until reset. Disabled protects all nonvolatile variables at runtime." },
+  { L"Runtime Boot Compatibility", Compatibility, L"OS edits to Boot#### and BootOrder last until reset. Disabled blocks these writes." },
 };
 
 STATIC CONST ROW mTools[] = {
@@ -346,15 +346,17 @@ BuildBootPage (SETUP *Setup, BOOT_VIEW *View, PAGE *Page)
     UnicodeSPrint (View->Names[N], sizeof (View->Names[N]), L"Boot Option #%u", N + 1);
     View->Rows[N].Label = View->Names[N];
     View->Rows[N].Action = PrioritySlot;
-    View->Rows[N].Help = L"Enter selects a loader or class. F5/F6 move. F1 shows details.";
+    View->Rows[N].Help = L"Disabled slots are skipped. Reusing an entry swaps its position.";
     if (Target != MAX_UINTN) {
       CHAR16 Text[100];
       LoaderName (View->List, View->Ends[UsbGroup], Target, Text, sizeof (Text), FALSE);
       UnicodeSPrint (View->Values[N], sizeof (View->Values[N]), L"[%s]", Text);
-      View->Rows[N].Help = L"Fixed loader. Hidden when absent. F1 details. Keep a disk class for replacement drives.";
+      View->Rows[N].Help = L"Fixed loader. Hidden when absent. Keep a disk class for replacement drives.";
     } else {
-      if (Key == DiskGroup || Key == UsbGroup) {
-        View->Rows[N].Help = L"Automatically tries remaining loaders, including new drives. Enter to pin one. F1 details.";
+      if (Key == NetGroup) {
+        View->Rows[N].Help = L"Uses the order in Network Boot Priorities.";
+      } else if (Key == DiskGroup || Key == UsbGroup) {
+        View->Rows[N].Help = L"Tries remaining loaders, including new drives. Skips fixed entries.";
         for (J = View->Ends[Key - 1]; J < View->Ends[Key]; J++) {
           if (M6Owner (Policy, M6TargetKey (View->List[J].FilePath), Key) == I) {
             Target = J;
@@ -409,7 +411,7 @@ EditPriority (SETUP *Setup, BOOT_VIEW *View, UINTN *Row, INTN Move)
     for (I = 0; I < AllGroups; I++) {
       Items[N + I] = mClasses[(I + 1) % AllGroups];
     }
-    Choice = Choose (&Setup->Console, View->Names[*Row], L"Choose a fixed loader or an automatic class. Existing selections swap places.",
+    Choice = Choose (&Setup->Console, View->Names[*Row],
                      Items, N + AllGroups, Current);
     FreePool (Items);
     FreePool (Labels);
@@ -600,7 +602,7 @@ RunAction (
       SETTING_ID Id = Action == FdtMode ? SettingFdt : Action == Compatibility ? SettingCompatibility : SettingTable;
       UINTN Current = Action == Compatibility ? CompatibilityEnabled (Setup) : SettingNumber (Setup, Id) - 1;
       UINTN Pick = Choose (Console, Action == FdtMode ? L"Device tree" : Action == Compatibility ?
-                      L"Runtime Boot Compatibility" : L"OS configuration tables", NULL,
+                      L"Runtime Boot Compatibility" : L"OS configuration tables",
                       Action == FdtMode ? Fdt : Action == Compatibility ? Compat : Tables,
                       Action == TableMode ? 3 : 2, Current);
       if (Pick != MAX_UINTN && Pick != Current) {
@@ -980,8 +982,8 @@ RunSetup (
           Labels[Slot].Target = I;
           Entry->Label = Labels[Slot].Label;
           Entry->Action = LiveBoot;
-          Entry->Help = Entry->Label[0] == L'>' ? L"Choose a network method for this boot only." :
-                        L"Boot this entry once. Saved priorities stay unchanged.";
+          Entry->Help = Entry->Label[0] == L'>' ? L"One-time network boot." :
+                        L"One-time boot. Saved priorities stay unchanged.";
           ExitPage.Count++;
         }
       } else if (Targets != NULL) {

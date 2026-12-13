@@ -406,7 +406,7 @@ OneTimeBoot (SETUP *Setup, EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINT
   EFI_STATUS Status = EFI_NOT_FOUND;
   MAC_ADDR_DEVICE_PATH *Mac;
   UINT8 *Address;
-  CHAR16 Hint[128];
+  CHAR16 Title[48];
 
   if (Path == NULL) {
     BootNow (Setup, &List[Index]);
@@ -442,9 +442,9 @@ OneTimeBoot (SETUP *Setup, EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINT
   }
   Mac = (MAC_ADDR_DEVICE_PATH *)((UINT8 *)Path + AdapterPrefix (Path) - sizeof (*Mac));
   Address = Mac->MacAddress.Addr;
-  UnicodeSPrint (Hint, sizeof (Hint), L"MAC %02x:%02x:%02x:%02x:%02x:%02x\nSelect a method for this boot only.",
+  UnicodeSPrint (Title, sizeof (Title), L"Network Boot - MAC %02x:%02x:%02x:%02x:%02x:%02x",
                  Address[0], Address[1], Address[2], Address[3], Address[4], Address[5]);
-  Choice = Choose (&Setup->Console, L"Network Boot", Hint, Names, Used + 1, 0);
+  Choice = Choose (&Setup->Console, Title, Names, Used + 1, 0);
   if (Choice == 0) {
     for (I = 0; I < Used; I++) {
       Status = RunOption (Setup, Options[I]);
@@ -532,7 +532,7 @@ ManageOption (
   SETTING *Order;
   UINT16 *Updated;
 
-  Action = Choose (&Setup->Console, L"Boot entry actions", NULL, Actions,
+  Action = Choose (&Setup->Console, L"Boot entry actions", Actions,
                      (!Protected (Option) && !Automatic (Option)) ? ARRAY_SIZE (Actions) : 1, 0);
   if (Action == MAX_UINTN) {
     return;
@@ -1218,7 +1218,7 @@ Priorities (SETUP *Setup, UINTN Group)
   }
   do {
     if (Devices != 0) {
-      Selected = Choose (C, Titles[Group], L"Choose a drive to order its loaders, or edit the complete class.", Menu, Devices + 1, Selected);
+      Selected = Choose (C, Titles[Group], Menu, Devices + 1, Selected);
       if (Selected == MAX_UINTN) {
         break;
       }
