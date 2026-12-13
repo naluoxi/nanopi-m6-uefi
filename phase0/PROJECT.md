@@ -1,6 +1,8 @@
 # NanoPi M6 V1 UEFI 项目设计
 
-面向 FriendlyElec NanoPi M6 V1（RK3588S，6 GiB LPDDR5、512 GB KIOXIA NVMe、CNC 被动散热、无 SPI NOR）。实验期从 TF 启动，后续使用 32 GB eMMC。目标是让具备 RK3588S 主线驱动的通用 ARM64 Linux 在板上有标准 PC 的安装与维护体验。固件负责启动前硬件初始化、标准接口及正确的板级描述。操作系统、内核、驱动和用户态由发行版维护。
+面向 FriendlyElec NanoPi M6 V1（RK3588S，6 GiB LPDDR5、512 GB KIOXIA NVMe、CNC 被动散热、无 SPI NOR）。现已从 32 GB eMMC 启动，NVMe 承载普通系统。
+
+目标是让具备 RK3588S 主线驱动的通用 ARM64 Linux 在板上有标准 PC 的安装与维护体验。固件负责启动前硬件初始化、标准接口及正确的板级描述。操作系统、内核、驱动和用户态由发行版维护。
 
 ## 最终验收
 
@@ -18,9 +20,9 @@
 - Logo 在 Setup 中从 U 盘选取、预览、导入、禁用或恢复。持久化使用独立受限资源区。网络控制台与本地、UART 控制台共享同一 TUI、操作和存储，浏览器负责终端显示和输入。依次评估 EDK2 网络 TCP TTY、外部 WebSocket 网关、原生 Web TTY、安全认证和会话管理。
 - eMMC 是正式启动介质，承载 Rockchip 引导组件、EDK2、Variable Store、设置、Logo、恢复系统和启动记录。NVMe 承载操作系统和业务数据。TF 正常空置，用于固件实验和独立灾难恢复。救援 TF 可以采用已验证可刷写 eMMC 的 U-Boot，完整 Linux 作为可选项。
 - [System Recovery](../recovery/docs/DESIGN.md) 使用独立 Debian ARM64 内核、initramfs 与 SquashFS + tmpfs OverlayFS，从 eMMC、标准 Live ISO 或 iPXE 启动。提供本地和 UART Shell、公钥 SSH、可选 XFCE、SMART、存储及 EFI 修复和备份恢复工具。拔掉 NVMe 仍能启动。正常系统安装继续走独立的原版 ISO 或 iPXE 路径。
-- 恢复策略使用持久化失败计数、成功标记、硬件 Watchdog、启动超时与 panic 重启。失败超过阈值进入 Recovery，可手动清除。设计时保留成功标记写入失败时的退出路径，避免重现旧 A/B 计数耗尽。
-- 当前版本冻结 Runtime MMC。固件阶段保留持久化，Runtime 对非易失修改返回写保护。见 [Boot Manager](../phase5/README.md)。长期研究关注 ExitBootServices、Runtime MMIO、VA 转换、时钟/复位/电源域/DMA、内存所有权、FTW 和掉电一致性，对比 Runtime MMC、OP-TEE、Standalone MM、RPMB。Development 中 Linux 可见固件介质并支持维护，Production 中固件持有控制器并提供标准 Runtime Services，Recovery 可重新开放。控制器所有权在启动前确定，DT 隐藏仅影响常规枚举。先验收独立恢复和更新，再考虑 Production 隐藏。
-- UEFI Secure Boot 负责 PK/KEK/db/dbx 和 EFI 签名策略，设置密码控制 UI 访问。SoC 的 OTP/eFuse 和硬件 Secure Boot 另属不可逆安全配置。固件更新从 U 盘和 Recovery 开始，验证身份、完整性及配置保留，评估 Golden Firmware、Capsule、FMP 和 fwupd。
+- 后续拟使用持久化失败计数、成功标记、硬件 Watchdog、启动超时与 panic 重启。失败超过阈值进入 Recovery，可手动清除。设计时保留成功标记写入失败时的退出路径，避免重现旧 A/B 计数耗尽。
+- 当前版本冻结 Runtime MMC。固件阶段保留持久化，默认仅允许 Runtime 在 RAM 中修改 Boot#### 和 BootOrder，重启后丢弃。严格模式拒绝非易失写入。见 [Boot Manager](../phase5/README.md)。Hidden 仅控制设备树枚举，不能保证 Runtime 安全访问时钟和存储。F11 单次覆盖可见性。
+- 后续计划由 UEFI Secure Boot 负责 PK/KEK/db/dbx 和 EFI 签名策略，设置密码控制 UI 访问。SoC 的 OTP/eFuse 和硬件 Secure Boot 另属不可逆安全配置。固件更新从 U 盘和 Recovery 开始，验证身份、完整性及配置保留，评估 Golden Firmware、Capsule、FMP 和 fwupd。
 
 ## 路线与依赖
 
@@ -37,16 +39,17 @@
 | 4A | [独立 Recovery](../recovery/docs/DESIGN.md)、F11 启动、ARM64 Live ISO 与 iPXE |
 | 4A.1 | Mac HVF 一键构建、原生 Debian ARM64、Snapshot 与 Desktop eMMC 离线验收，见 [构建说明](../recovery/docs/BUILD.md) |
 | HIL.0 | 现有启动链、UART、HDMI、插座冷启动和 SSH 已通过实机验收，独立恢复介质待验 |
-| 4B | 获得实机授权后按 [部署与验收](../recovery/docs/DEPLOY.md) 验证 eMMC 独立恢复 |
-| 5 | 独立固件和 Recovery 更新，评估可靠更新及回滚 |
-| 6 | Watchdog、成功标记和故障回退 |
-| 长期研究 | Runtime MMC 与操作系统变量持久化，当前版本冻结 |
-| 8 | 生产介质隐藏、Secure Boot 和最终验收 |
-| 可选 | EDK2 原生 TCP / Web TTY。Recovery 优先使用标准 SSH |
+| HIL.1–5A | MaskROM 只读恢复通道、eMMC 冷启动、独立 Desktop Recovery、NVMe 系统迁移、原版安装与网络引导均有板级记录 |
+| 5 / 5.4 | eMMC 默认隐藏、F11 可见、启动发现与会话级变量兼容 |
+| HIL.5.5 | 固定 GOP 与原生显示交接选项 |
+| 6 | [Setup、F12 与混合启动顺序](../phase6/MILESTONE.md) |
+| 长期研究 | Runtime MMC 冻结。可靠更新、自动回退、Secure Boot 和网络控制台尚未交付 |
 
 ## 现场验收前置条件
 
-Mac 管理源码、产物和 HIL 调度。PVE 的专用 Linux 环境交叉编译。实机主交互走 UART 3.3 V、1500000 8N1，进入 Linux 后用 SSH 管理。PicoKVM 通过网页观察 HDMI，HID 线因 VBUS 回供保持断开。实机冷启动已通过 Python 控制米家插座完成。真正断电前物理隔离可能回供的 USB 线。拆散热外壳期间避免持续重负载。板子刷写、重启、断电由单一执行者串行管理。
+Mac 管理源码、产物和 HIL 调度。PVE 的专用 Linux 环境交叉编译。实机主交互走 UART 3.3 V、1500000 8N1，进入 Linux 后用 SSH 管理。PicoKVM 通过独立供电 Hub 提供 HDMI 观察与 HID 输入。
+
+真正断电前物理隔离可能回供的 USB 线。拆散热外壳期间避免持续重负载。板子刷写、重启、断电由单一执行者串行管理。
 
 Phase 1 的首个里程碑是确定 V1 板树、必要的驱动/配置和固件 FDT 交付路径。完成离线 DTS 差异及 dt-schema 编译验证后，在低层恢复路径、串口、HDMI/PicoKVM 和独立安装盘就位并获许可时做冷启动。先验证设备枚举和原版安装器到达安装盘选择，再以独立可写 NVMe 完成安装、拔 U 盘、重启和官方仓库更新。原生产 NVMe 数据及现用卡不作为首轮试验介质。记录 RTC 后备电源、PCB 丝印、eMMC 型号和已知良好的恢复介质。第一轮实机结果应能用明确的证据区分固件、安装器和内核失败。
 
@@ -56,4 +59,4 @@ Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板�
 
 Phase 2A 和 2A.1 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/POLISH.md)。Phase 3A 的 CPU/RTC、Logo 和网络启动均通过离线验收。CPU 设置区分固件 SCMI、OS FDT 和 Linux CPUFreq。iPXE 已覆盖 DHCP、BOOTP 和 ProxyDHCP，本地 iVentoy 互操作留待实机。Phase 4A 与 4A.1 的 Recovery 构建和启动已在 QEMU/HVF 通过。实机部署优先用 Desktop，默认进入 Shell。
 
-下一次先验收恢复路径和硬件，再决定是否开始后续开发。详见 [开发状态](../STATUS.md) 和 [实机验收顺序](../NEXT-SESSION.md)。
+历史验收计划保留供复核。当前结果见 [开发状态](../STATUS.md) 和 [交接说明](../NEXT-SESSION.md)。

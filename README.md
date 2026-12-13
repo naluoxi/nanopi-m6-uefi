@@ -4,14 +4,16 @@ An independent, board-specific fork of [edk2-porting/edk2-rk3588](https://github
 
 ## Current status
 
-**Phase 4A.1 passed offline acceptance. NanoPi M6 V1 boot and physical eMMC deployment remain pending.** The `milestone/phase4a` tag records the reviewed source. Firmware images and local evidence stay outside Git.
+**[Phase 6](phase6/MILESTONE.md) has run on NanoPi M6 V1 hardware.** The board cold-boots EDK2 from eMMC. Stock Debian 13.8 and Ubuntu Server 26.04.1 ARM64 installers completed installation to a separate NVMe test disk and the installed systems booted automatically.
 
-- Embedded Mainline FDT, classic text Setup, EFI boot management and the firmware's own UEFI Shell.
-- CPU and RTC settings, FDT device policies, and persistent boot logo management.
-- Embedded SNP iPXE with native PXE alongside DHCP, BOOTP and ProxyDHCP discovery on the iPXE path.
-- Independent Debian ARM64 Recovery, with Core and Desktop media, a verified no-cache Desktop build, and tested eMMC launch through the generic HVF harness.
+![Boot priority selector captured over HDMI on the NanoPi M6](phase6/images/boot.png)
 
-See the [status and reuse matrix](STATUS.md) and [board acceptance queue](NEXT-SESSION.md) for the remaining hardware checks.
+- **Del** opens [Setup](phase6/SETUP.md). Mix a specific EFI loader with [automatic disk, USB and network priorities](phase6/BOOT-PRIORITIES.md). **F12** opens the one-time picker.
+- **F11** starts the separately deployed [Desktop Recovery](recovery/docs/DEPLOY.md), even with NVMe removed. Normal Linux boots hide eMMC by default.
+- Firmware settings persist. [Runtime boot compatibility](phase5/README.md) accepts Boot#### and BootOrder edits in RAM for the current OS session only. Save lasting preferences in Setup.
+- Mainline FDT is the default. See [display handoff](hil/DISPLAY-HANDOFF.md) for fixed GOP and native KMS tradeoffs.
+
+The [verification matrix](STATUS.md) distinguishes hardware tests from simulation. The milestone tracks source and documentation. No firmware image is distributed here.
 
 ## Build and verify
 
@@ -35,7 +37,7 @@ See the [iPXE build requirements](phase3a/IPXE.md) and [QEMU/HVF instructions](p
 
 ## NanoPi System Recovery
 
-Phase 4A and 4A.1 passed offline acceptance for the independent Debian ARM64 rescue system. Core and Desktop produce a standard Live ISO and separate eMMC partition images. Both start in a Linux console. Desktop additionally includes on-demand XFCE and GParted. NanoPi eMMC boot remains pending physical acceptance.
+Phase 4A and 4A.1 passed offline acceptance for the independent Debian ARM64 rescue system. Core and Desktop produce a standard Live ISO and separate eMMC partition images. Both start in a Linux console. Desktop additionally includes on-demand XFCE and GParted. Desktop passed a physical eMMC cold boot with NVMe removed.
 
 On an Apple Silicon Mac with Homebrew QEMU, run:
 

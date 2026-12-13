@@ -1,6 +1,12 @@
 # Next session handoff
 
-Phase 6.8 installed RELEASE `57efb986`. Verified direct readback and compact dialogs on the test board. Left Setup at Boot Option #1 without saving edits. Private evidence under phase6/r12/ and phase6/68/. No push.
+Start from main and [milestone/phase6](phase6/MILESTONE.md). Inspect the current Git state and identify the installed disk before any new hardware session. Old feature branch names and build IDs below describe past tests.
+
+The last recorded board run used RELEASE 57efb986, verified by direct readback. Setup was left on Boot Option #1 with no edits saved. The spare NVMe was installed and the production drive was separate. Recheck live state before assuming either is still true. Keep eMMC GPT, variables, logo slots and Recovery intact.
+
+Review the [mixed priority policy](phase6/BOOT-PRIORITIES.md) before changing boot preferences. Runtime registration is session-only. Public HTTPS trust, battery-backed timekeeping and native KMS compatibility remain separate issues. Runtime MMC remains frozen. No board action is scheduled by this handoff.
+
+## Earlier test notes
 
 Historical Phase 6.7 on `feature/aptio-setup`. Installed RELEASE `b5ad467d`. [Boot policy](phase6/BOOT-PRIORITIES.md). The first option can be a specific loader with a generic hard disk class behind it. No special Windows loader probe. Preserve the test NVMe, production disk remains separate. Board screenshots and timing in private phase6/ and phase6/67/, release and readback under phase6/r11/. No push.
 
