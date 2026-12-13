@@ -121,7 +121,7 @@ NetworkMenu (
       continue;
     }
     if (Choice == 11) {
-      UINTN Selected = PickList (&Setup->Console, L"iPXE boot method", BootModes, ARRAY_SIZE (BootModes));
+      UINTN Selected = Choose (&Setup->Console, L"iPXE boot method", NULL, BootModes, ARRAY_SIZE (BootModes), Policy.BootMode);
       if (Selected == MAX_UINTN) {
         continue;
       }

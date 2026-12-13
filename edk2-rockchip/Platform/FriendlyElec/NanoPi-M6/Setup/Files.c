@@ -469,7 +469,9 @@ ChooseEfi (
   BOOLEAN Create = *(BOOLEAN *)Context;
   EFI_DEVICE_PATH_PROTOCOL *DevicePath = FileDevicePath (Handle, Path);
   if (DevicePath != NULL) {
-    BootPath (Setup, DevicePath, Path, Create);
+    if (Create || Confirm (&Setup->Console, L"Run EFI file?", Path)) {
+      BootPath (Setup, DevicePath, Path, Create);
+    }
     FreePool (DevicePath);
   }
   return Create;
@@ -527,9 +529,10 @@ ShowStorage (
   UINTN Index;
   UINTN Used = 0;
   CHAR16 **Rows;
-  CHAR16 *Path;
+  CHAR16 Model[64];
+  CHAR16 Device[72];
   CHAR16 Line[180];
-  UINT64 MiB;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
 
   Status = gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
@@ -549,13 +552,12 @@ ShowStorage (
       continue;
     }
 
-    Path = ConvertDevicePathToText (DevicePathFromHandle (Handles[Index]), TRUE, TRUE);
-    MiB = RShiftU64 (MultU64x32 (Block->Media->LastBlock + 1, Block->Media->BlockSize), 20);
-    UnicodeSPrint (Line, sizeof (Line), L"%Lu MiB  %s  %s", MiB,
-                   Block->Media->RemovableMedia ? L"Removable" : L"Fixed", Path != NULL ? Path : L"Unknown");
-    if (Path != NULL) {
-      FreePool (Path);
-    }
+    Path = DevicePathFromHandle (Handles[Index]);
+    Model[0] = 0;
+    NvmeModel (Path, Model, ARRAY_SIZE (Model));
+    DescribeDevice (Path, NULL, Device, sizeof (Device));
+    UnicodeSPrint (Line, sizeof (Line), L"%s  %s  %s", Device,
+                   Block->Media->RemovableMedia ? L"Removable" : L"Fixed", Model);
 
     Rows[Used] = AllocateCopyPool (StrSize (Line), Line);
     if (Rows[Used] != NULL) {

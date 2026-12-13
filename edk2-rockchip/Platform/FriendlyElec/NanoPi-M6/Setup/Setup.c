@@ -4,6 +4,8 @@
 **/
 
 #include "Setup.h"
+#include <Library/PcdLib.h>
+#include <Guid/ImageAuthentication.h>
 
 typedef enum {
   NoAction,
@@ -22,7 +24,7 @@ typedef enum {
   NextBoot,
   Override,
   Timeout,
-  SecureState,
+  SecureState, SetupState, PlatformKey, ExchangeKey, AllowDb, DenyDb, FilePage,
   Shell,
   Network,
   NetworkBoot,
@@ -88,7 +90,7 @@ STATIC CONST ROW mUsb[] = {
 
 STATIC CONST ROW mOnboard[] = {
   { L"GPU in OS FDT", GpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
-  { L"eMMC Visibility", EmmcPolicy, L"Next boot. Recovery always sees eMMC. Visible and Recovery block runtime NV writes. Hidden also blocks writes until safe storage is available." },
+  { L"eMMC Visibility", EmmcPolicy, L"Next boot. Recovery always sees eMMC. This controls OS access. Runtime boot edits are session-only when compatibility is enabled." },
   { L"NPU in OS FDT", NpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
   { L"HDMI Handoff", DisplayPolicy, L"Mainline FDT, next boot. Fixed GOP keeps one mode. Choose Native for KMS with HDMI-QP drivers. Recovery is independent." },
 };
@@ -99,6 +101,11 @@ STATIC CONST ROW mPcie[] = {
 
 STATIC CONST ROW mSecurity[] = {
   { L"Secure Boot state", SecureState, L"Read-only state from the standard SecureBoot EFI variable." },
+  { L"Platform mode", SetupState, L"SetupMode indicates whether the firmware is in Setup Mode or User Mode." },
+  { L"Platform Key (PK)", PlatformKey, L"Presence of the platform ownership key. Read only." },
+  { L"Key Exchange Keys (KEK)", ExchangeKey, L"Keys used to authorize signature database updates." },
+  { L"Allowed signatures (db)", AllowDb, L"Signature database of permitted EFI images." },
+  { L"Revoked signatures (dbx)", DenyDb, L"Signature database of revoked EFI images." },
 };
 
 STATIC CONST CHAR16 *CONST mClasses[] = { L"Disabled", L"Hard Disk", L"USB Device", L"Network" };
@@ -121,7 +128,7 @@ STATIC CONST ROW mBoot[] = {
 
 STATIC CONST ROW mTools[] = {
   { L"UEFI Shell", Shell, L"Launch the standard Shell packaged in the firmware volume." },
-  { L"EFI file browser", Override, L"Choose an EFI boot entry or browse a readable device." },
+  { L"EFI file browser", FilePage, L"Browse a volume and confirm execution of an EFI file." },
   { L"Logo Manager", Logo, L"Preview and manage the boot logo and its separate resource partition." },
   { L"iPXE Network Boot", NetworkBoot, L"Launch iPXE with saved firmware network settings." },
   { L"System Recovery", Recovery, L"Boot the independent rescue operating system from its dedicated partition." },
@@ -143,7 +150,7 @@ STATIC CONST PAGE mPages[] = {
   PAGE_ENTRY (L"Security", mSecurity),
   PAGE_ENTRY (L"Boot", mBoot),
   PAGE_ENTRY (L"Tools", mTools),
-  PAGE_ENTRY (L"Exit", mExit)
+  PAGE_ENTRY (L"Save & Exit", mExit)
 };
 
 STATIC CONST PAGE mAdvancedPages[] = {
@@ -251,11 +258,30 @@ RowValue (
       }
 
       break;
+    case PlatformKey:
+    case ExchangeKey:
+    case AllowDb:
+    case DenyDb:
+    {
+      STATIC CHAR16 *Names[] = { L"PK", L"KEK", L"db", L"dbx" };
+      EFI_STATUS Status;
+      Size = 0;
+      Status = gRT->GetVariable (Names[Action - PlatformKey],
+                  Action >= AllowDb ? &gEfiImageSecurityDatabaseGuid : &gEfiGlobalVariableGuid,
+                  NULL, &Size, NULL);
+      if (Status == EFI_BUFFER_TOO_SMALL) {
+        UnicodeSPrint (Value, 200, L"Present (%u bytes)", Size);
+      } else {
+        StrCpyS (Value, 100, Status == EFI_NOT_FOUND ? L"Not present" : L"Unavailable");
+      }
+      break;
+    }
+    case SetupState:
     case SecureState:
       Size = sizeof (Enabled);
-      StrCpyS (Value, 100, EFI_ERROR (gRT->GetVariable (L"SecureBoot", &gEfiGlobalVariableGuid,
+      StrCpyS (Value, 100, EFI_ERROR (gRT->GetVariable (Action == SetupState ? L"SetupMode" : L"SecureBoot", &gEfiGlobalVariableGuid,
                                                        NULL, &Size, &Enabled)) ?
-                          L"Not available" : (Enabled ? L"Enabled" : L"Disabled"));
+                          L"Not available" : Action == SetupState ? (Enabled ? L"Setup" : L"User") : (Enabled ? L"Enabled" : L"Disabled"));
       break;
     default:
       break;
@@ -273,7 +299,7 @@ SelectClass (SETUP *Setup, UINTN Index, INTN Delta)
 
   M6Decode (&Policy, Item->Pending, Item->PendingSize);
   Choice = Delta ? (Policy.Slot[Index] + 4 + Delta) % 4 :
-           PickList (&Setup->Console, L"Boot Option Priorities", mClasses, ARRAY_SIZE (mClasses));
+           Choose (&Setup->Console, L"Boot Option Priorities", NULL, mClasses, ARRAY_SIZE (mClasses), Policy.Slot[Index]);
   if (Choice >= ARRAY_SIZE (mClasses)) {
     return;
   }
@@ -425,6 +451,9 @@ RunAction (
     case NextBoot:
       BootItems (Setup, PickNext);
       break;
+    case FilePage:
+      BrowseEfi (Setup, FALSE);
+      break;
     case Override:
       BootItems (Setup, PickDirect);
       break;
@@ -528,13 +557,20 @@ DrawPage (
   CHAR16 Value[100];
   CHAR16 Label[64];
   UINTN Attr;
-  UINTN Gap = Console->Columns < 64 ? 0 : (Console->Columns - 44) / 10;
+  UINTN Gap = Console->Columns < 64 ? 0 : (Console->Columns - 48) / 10;
+  ACTION Focus = Page->Rows[Row].Action;
+  BOOLEAN Adjustable = (Focus >= Slot1 && Focus <= Slot4) || Focus == FdtMode ||
+                       Focus == TableMode || Focus == Timeout || Focus == Compatibility;
+  BOOLEAN Legend = Split && Console->Rows >= 24;
+  UINTN HelpEnd = Legend ? Console->Rows - 13 : Console->Rows - 4;
+  CHAR16 Footer[128];
 
-  DrawFrame (Console, L"", Split ? L"Left/Right Tabs  Up/Down Items  Enter Open  Esc Back" :
-                                     L"L/R Tabs  Up/Dn Items  Enter Open  Esc Back");
+  UnicodeSPrint (Footer, sizeof (Footer), L"  %s     %s",
+                 SettingsChanged (Setup) ? L"* Pending changes" : L"NanoPi M6",
+                 (CHAR16 *)PcdGetPtr (PcdFirmwareVersionString));
+  DrawFrame (Console, L"", Legend ? Footer : L"Left/Right Tabs  Up/Down Items  Enter Select  Esc Back");
   DrawLine (Console, Console->Rows - 1, 0, Console->Columns, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLUE),
-            Split ? L"F1 Help  F5/F6 Change  F7 Size  F9 Defaults  F10 Save & Exit" :
-                    L"F1 Help F5/6 Change F7 Size F9 Def F10 Save/Exit");
+            Legend ? L"" : L"F1 Help  F7 Size  F9 Defaults  F10 Save & Exit");
   Col = 2;
   for (Index = 0; Index < ARRAY_SIZE (mPages); Index++) {
     Length = StrLen (mPages[Index].Title) + 2;
@@ -558,10 +594,24 @@ DrawPage (
   DrawLine (Console, HelpRow - 2 + (Split ? 0 : 1), HelpCol, Console->Columns - HelpCol - 2,
             EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), L"Item Help");
 
+  if (Legend) {
+    UINTN X;
+    for (X = Divider + 1; X < Console->Columns - 2; X++) {
+      Console->Frame[HelpEnd * Console->Columns + X] = (EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY) << 16) | 3;
+    }
+    DrawWrapped (Console, HelpEnd + 1, HelpCol, Console->Columns - HelpCol - 2, 8,
+                 Adjustable ? L"Left/Right  Screen\nUp/Down     Item\nF5/F6       Change\nF1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back" :
+                 L"Left/Right  Screen\nUp/Down     Item\nEnter       Select\nF1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
+  }
   if (Page != &mPages[Tab]) {
     DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Page->Title);
   }
 
+  if (Page == &mPages[Tab]) {
+    STATIC CONST CHAR16 *Titles[] = { L"System Information", L"Platform Configuration",
+      L"Secure Boot Information", L"Boot Option Priorities", L"Firmware Utilities", L"Save Options" };
+    DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Titles[Tab]);
+  }
   if (Tab == 0) {
     MainValues (Setup, Main);
   }
@@ -574,12 +624,17 @@ DrawPage (
     }
 
     Attr = Index == Row ? EFI_TEXT_ATTR (EFI_WHITE, EFI_BLUE) :
-           EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Page->Rows[Index].Action == SecureState) ?
+           EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Tab == 2) ?
                           EFI_DARKGRAY : EFI_BLACK, EFI_LIGHTGRAY);
     ScreenRow = 4 + Index - First;
     if (Value[0] != 0) {
       DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
-      DrawLine (Console, ScreenRow, 2 + LabelWidth, Width - LabelWidth, Attr, Value);
+      if (Value[0] != L'[' && Tab != 2 && Page->Rows[Index].Action != NoAction) {
+        UnicodeSPrint (Label, sizeof (Label), L"[%s]", Value);
+        StrCpyS (Value, ARRAY_SIZE (Value), Label);
+      }
+      DrawLine (Console, ScreenRow, 2 + LabelWidth, Width - LabelWidth,
+                Row == Index ? Attr : EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Value);
     } else {
       UnicodeSPrint (Label, sizeof (Label), L"> %s", Page->Rows[Index].Label);
       DrawLine (Console, ScreenRow, 2, Width, Attr, Label);
@@ -587,7 +642,7 @@ DrawPage (
   }
 
   DrawWrapped (Console, HelpRow, HelpCol, Console->Columns - HelpCol - 2,
-               Split ? Console->Rows - HelpRow - 5 : 3, Page->Rows[Row].Help, 0);
+               Split ? HelpEnd - HelpRow : 3, Page->Rows[Row].Help, 0);
   if (SettingsChanged (Setup)) {
     DrawLine (Console, Console->Rows - 4, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY),
               L"* Pending changes");

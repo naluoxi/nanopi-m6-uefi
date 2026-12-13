@@ -276,26 +276,13 @@ BootNow (
   IN OUT EFI_BOOT_MANAGER_LOAD_OPTION *Option
   )
 {
-  CHAR16 *Prompt;
-  UINTN Size = StrSize (Option->Description) + sizeof (L"Start this EFI program?\n\nBootOrder is kept.");
-  BOOLEAN Yes;
-
-  Prompt = AllocatePool (Size);
-  if (Prompt == NULL) {
-    return;
-  }
-
-  UnicodeSPrint (Prompt, Size, L"Start this EFI program?\n%s\nBootOrder is kept.", Option->Description);
-  Yes = Confirm (&Setup->Console, L"Boot Override", Prompt);
-  FreePool (Prompt);
-  if (!Yes) {
-    return;
-  }
-
   gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
   gST->ConOut->ClearScreen (gST->ConOut);
   EfiBootManagerBoot (Option);
-  StatusMessage (&Setup->Console, L"EFI program returned", Option->Status);
+  Invalidate (&Setup->Console);
+  if (EFI_ERROR (Option->Status)) {
+    StatusMessage (&Setup->Console, L"EFI program returned", Option->Status);
+  }
 }
 
 VOID
@@ -354,8 +341,8 @@ ManageOption (
   SETTING *Order;
   UINT16 *Updated;
 
-  Action = PickList (&Setup->Console, L"Boot entry actions", Actions,
-                     (!Protected (Option) && !Automatic (Option)) ? ARRAY_SIZE (Actions) : 1);
+  Action = Choose (&Setup->Console, L"Boot entry actions", NULL, Actions,
+                     (!Protected (Option) && !Automatic (Option)) ? ARRAY_SIZE (Actions) : 1, 0);
   if (Action == MAX_UINTN) {
     return;
   }
@@ -439,17 +426,84 @@ ManageOption (
   return;
 }
 
+VOID
+NvmeModel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Base, UINTN Capacity)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Rest;
+  EFI_HANDLE Handle;
+  EFI_DISK_INFO_PROTOCOL *Info;
+  UINT8 *Controller;
+  UINT32 Bytes = 4096;
+  UINTN I;
+
+  if (Path == NULL || Capacity < 41) {
+    return;
+  }
+  Rest = Path;
+  if (!EFI_ERROR (gBS->LocateDevicePath (&gEfiDiskInfoProtocolGuid, &Rest, &Handle)) &&
+      !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiDiskInfoProtocolGuid, (VOID **)&Info)) &&
+      CompareGuid (&Info->Interface, &gEfiDiskInfoNvmeInterfaceGuid)) {
+    Controller = AllocatePool (Bytes);
+    if (Controller) {
+      // Identify Controller bytes 24..63 are the space-padded model.
+      if (!EFI_ERROR (Info->Identify (Info, Controller, &Bytes)) && Bytes >= 64) {
+        for (I = 0; I < 40; I++) {
+          UINT8 C = Controller[24 + I];
+          Base[I] = C >= 32 && C < 127 ? C : ' ';
+        }
+        while (I && Base[I-1] == ' ') {
+          I--;
+        }
+        if (I) {
+          Base[I] = 0;
+        }
+      }
+      FreePool (Controller);
+    }
+  }
+}
+
+// Only collapse a GPT record when its partition is absent. Keep the full
+// BootOrder view available for editing disconnected disks and their order.
+STATIC BOOLEAN
+MissingPartition (EFI_DEVICE_PATH_PROTOCOL *Path, EFI_HANDLE *Handles, UINTN Count)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+  HARDDRIVE_DEVICE_PATH *Hd;
+  UINTN I;
+
+  if (Handles == NULL) {
+    return FALSE;
+  }
+  for (; !IsDevicePathEnd (Path); Path = NextDevicePathNode (Path)) {
+    if (DevicePathType (Path) != MEDIA_DEVICE_PATH || DevicePathSubType (Path) != MEDIA_HARDDRIVE_DP ||
+        DevicePathNodeLength (Path) != sizeof (*Hd)) {
+      continue;
+    }
+    Hd = (HARDDRIVE_DEVICE_PATH *)Path;
+    if (Hd->SignatureType != SIGNATURE_TYPE_GUID) {
+      return FALSE;
+    }
+    for (I = 0; I < Count; I++) {
+      Node = DevicePathFromHandle (Handles[I]);
+      for (; Node != NULL && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+        if (DevicePathType (Node) == MEDIA_DEVICE_PATH && DevicePathSubType (Node) == MEDIA_HARDDRIVE_DP &&
+            DevicePathNodeLength (Node) == sizeof (*Hd) &&
+            CompareMem (Hd->Signature, ((HARDDRIVE_DEVICE_PATH *)Node)->Signature, 16) == 0) {
+          return FALSE;
+        }
+      }
+    }
+    return TRUE;
+  }
+  return FALSE;
+}
+
 STATIC VOID
 CandidateLabel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Device, UINTN Size)
 {
   EFI_DEVICE_PATH_PROTOCOL *Node;
-  EFI_DEVICE_PATH_PROTOCOL *Rest;
-  EFI_HANDLE Handle;
-  EFI_DISK_INFO_PROTOCOL *Info;
   CHAR16 Base[72];
-  UINT8 *Controller;
-  UINT32 Bytes = 4096;
-  UINTN I;
   UINT32 Signature;
   HARDDRIVE_DEVICE_PATH *Hd;
 
@@ -462,30 +516,7 @@ CandidateLabel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Device, UINTN Size)
     Hd = (HARDDRIVE_DEVICE_PATH *)Node;
     Signature = ReadUnaligned32 ((UINT32 *)Hd->Signature);
     StrCpyS (Base, ARRAY_SIZE (Base), Device);
-    Rest = Path;
-    if (!EFI_ERROR (gBS->LocateDevicePath (&gEfiDiskInfoProtocolGuid, &Rest, &Handle)) &&
-        !EFI_ERROR (gBS->HandleProtocol (Handle, &gEfiDiskInfoProtocolGuid, (VOID **)&Info)) &&
-        CompareGuid (&Info->Interface, &gEfiDiskInfoNvmeInterfaceGuid)) {
-      Controller = AllocatePool (Bytes);
-      if (Controller) {
-        // Identify Controller bytes 24..63 are the space-padded model.
-        if (!EFI_ERROR (Info->Identify (Info, Controller, &Bytes)) && Bytes >= 64) {
-          for (I = 0; I < 40; I++) {
-            UINT8 C = Controller[24 + I];
-            Base[I] = C >= 32 && C < 127 ? C : ' ';
-          }
-          while (I && Base[I-1] == ' ') {
-            I--;
-          }
-          if (I) {
-            Base[I] = 0;
-          } else {
-            StrCpyS (Base, ARRAY_SIZE (Base), Device);
-          }
-        }
-        FreePool (Controller);
-      }
-    }
+    NvmeModel (Path, Base, ARRAY_SIZE (Base));
     UnicodeSPrint (Device, Size, L"P%u:%08x %s", Hd->PartitionNumber, Signature, Base);
     break;
   }
@@ -510,6 +541,11 @@ BootItems (
   UINTN *Mapping;
   EFI_DEVICE_PATH_PROTOCOL *ShellPath = NULL;
   BOOLEAN ShellListed;
+  BOOLEAN ShowAll = FALSE;
+  EFI_HANDLE *Handles;
+  UINTN HandleCount;
+  UINTN Hidden;
+  CHAR16 Hint[96];
   CONST UINTN ShellItem = MAX_UINTN - 1;
   CONST UINTN RecoveryItem = MAX_UINTN - 2;
   EFI_DEVICE_PATH_PROTOCOL *RecoveryPath = NULL;
@@ -564,8 +600,20 @@ BootItems (
     }
 
     Used = 0;
+    Handles = NULL;
+    HandleCount = 0;
+    Hidden = 0;
+    if (Mode == PickManage) {
+      gBS->LocateHandleBuffer (ByProtocol, &gEfiBlockIoProtocolGuid, NULL, &HandleCount, &Handles);
+    }
     for (Index = 0; Index < Count; Index++) {
       Option = &Options[Index];
+      if (Mode == PickManage && MissingPartition (Option->FilePath, Handles, HandleCount)) {
+        Hidden++;
+        if (!ShowAll) {
+          continue;
+        }
+      }
       if (Mode != PickManage && IsFvAppPath (Option->FilePath, &gM6NetworkBootGuid) && !NetworkBootEnabled ()) {
         continue;
       }
@@ -583,6 +631,8 @@ BootItems (
       }
     }
 
+    UnicodeSPrint (Hint, sizeof (Hint), L"F3 %s (%u offline)  F5/F6 Move  Enter Actions  Esc Back",
+                   ShowAll ? L"Hide offline" : L"Show all", Hidden);
     if (ShellPath != NULL && !ShellListed) {
       Mapping[Used++] = ShellItem;
     }
@@ -609,7 +659,7 @@ BootItems (
     First = Selected >= Visible ? Selected - Visible + 1 : 0;
     DrawFrame (Console, Mode == PickManage ? L"Boot Manager / BootOrder" :
                (Mode == PickNext ? L"Select BootNext" : L"F12 One-time Boot Menu"),
-               Mode == PickManage ? L"Up/Down Select    F5/F6 Move    Enter Actions    Esc Back" :
+               Mode == PickManage ? Hint :
                  (Mode == PickNext ? L"Up/Down Select    Enter Choose    Esc Back" :
                                      L"Up/Down Select  Enter Boot  F1 Details  F5 Rescan  Esc Back"));
     while (!Done && !Refresh) {
@@ -634,11 +684,13 @@ BootItems (
               UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Device);
             }
           } else {
-            UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s",
+            CandidateLabel (Option->FilePath, Device, sizeof (Device));
+            UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s  -  %s",
                          Option->OptionNumber,
-                         Protected (Option) ? L"Firmware" :
+                         (Mode == PickManage && MissingPartition (Option->FilePath, Handles, HandleCount)) ?
+                         L"Offline" : Protected (Option) ? L"Firmware" :
                          (Automatic (Option) ? L"Auto" : ((Option->Attributes & LOAD_OPTION_ACTIVE) ? L"On" : L"Off")),
-                           Option->Description);
+                           Option->Description, Device);
           }
         }
 
@@ -650,6 +702,10 @@ BootItems (
       Key = ReadKey (Console);
       if (Key.ScanCode == SCAN_ESC) {
         Done = TRUE;
+      } else if (Mode == PickManage && Key.ScanCode == SCAN_F3) {
+        ShowAll = !ShowAll;
+        Selected = 0;
+        Refresh = TRUE;
       } else if (Mode == PickDirect && Key.ScanCode == SCAN_F5) {
         Selected = 0;
         Refresh = TRUE;
@@ -708,6 +764,9 @@ BootItems (
       MoveSelection (&Selected, &First, Used, Visible, Key.ScanCode);
     }
 
+    if (Handles != NULL) {
+      FreePool (Handles);
+    }
     FreePool (Mapping);
     EfiBootManagerFreeLoadOptions (Options, Count);
   } while (!Done);

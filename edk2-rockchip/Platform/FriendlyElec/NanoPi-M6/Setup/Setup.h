@@ -121,6 +121,7 @@ typedef struct {
   CHAR16                   *Label;
 } BOOT_MEDIA;
 
+VOID NvmeModel (EFI_DEVICE_PATH_PROTOCOL *Path, CHAR16 *Base, UINTN Capacity);
 VOID DescribeDevice (IN EFI_DEVICE_PATH_PROTOCOL *Path OPTIONAL, IN EFI_FILE_PROTOCOL *Root OPTIONAL, OUT CHAR16 *Label, IN UINTN LabelSize);
 EFI_STATUS GetShellPath (OUT EFI_DEVICE_PATH_PROTOCOL **Path);
 EFI_STATUS DiscoverBootMedia (OUT BOOT_MEDIA **Media, OUT UINTN *Count);

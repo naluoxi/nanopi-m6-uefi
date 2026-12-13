@@ -96,10 +96,10 @@ CpuInventory (
                      Cluster.Rates[Cluster.Count - 1]);
     }
     if (Cluster.Microvolts != 0) {
-      UnicodeSPrint (Voltage, sizeof (Voltage), L"%u uV", Cluster.Microvolts);
+      UnicodeSPrint (Voltage, sizeof (Voltage), L"%u mV", Cluster.Microvolts / 1000);
     }
     if (Cluster.CurrentHz != 0) {
-      UnicodeSPrint (Current, sizeof (Current), L"%Lu Hz", Cluster.CurrentHz);
+      UnicodeSPrint (Current, sizeof (Current), L"%Lu MHz", DivU64x32 (Cluster.CurrentHz, 1000000));
     }
     Used += UnicodeSPrint (Text + Used, sizeof (Text) - Used * sizeof (CHAR16),
                            L"\n%s: %s\n%s; %s; last apply: %r\n",
@@ -120,6 +120,7 @@ CpuSelect (
   CONST CHAR16 *Choices[3 + ARRAY_SIZE (Info.Rates)];
   CHAR16 RateLabels[ARRAY_SIZE (Info.Rates)][26];
   UINTN Count = ARRAY_SIZE (mProfiles);
+  UINTN Current = Policy.Mhz[Cluster < M6_CLUSTER_COUNT ? Cluster : 0];
   UINTN Pick;
   EFI_STATUS Status;
 
@@ -135,11 +136,14 @@ CpuSelect (
       Info.Count <= ARRAY_SIZE (Info.Rates)) {
     for (UINTN Rate = 0; Rate < Info.Count; Rate++) {
       UnicodeSPrint (RateLabels[Rate], sizeof (RateLabels[Rate]), L"%u MHz cap", Info.Rates[Rate]);
+      if (Info.Rates[Rate] == Policy.Mhz[Cluster]) {
+        Current = Count;
+      }
       Choices[Count++] = RateLabels[Rate];
     }
   }
-  Pick = PickListAt (&Setup->Console, Cluster == M6_CLUSTER_COUNT ? L"CPU Profile" : mClusterNames[Cluster],
-                    L"Applies next restart in firmware only. Linux manages CPUFreq.", Choices, Count);
+  Pick = Choose (&Setup->Console, Cluster == M6_CLUSTER_COUNT ? L"CPU Profile" : mClusterNames[Cluster],
+                    L"Applies next restart in firmware only. Linux manages CPUFreq.", Choices, Count, Current);
   if (Pick == MAX_UINTN) {
     return;
   }
@@ -206,14 +210,16 @@ DeviceSelect (
     Message (&Setup->Console, L"FDT is required", L"Select FDT or ACPI + FDT before editing an OS FDT setting.");
     return;
   }
+  Policy = SettingNumber (Setup, SettingDevices) & Feature;
   Pick = Feature == M6_NATIVE_KMS ?
-         PickListAt (&Setup->Console, L"HDMI Handoff", L"Embedded Mainline FDT only. Fixed GOP keeps the firmware video mode.", Display, ARRAY_SIZE (Display)) :
+         Choose (&Setup->Console, L"HDMI Handoff", L"Embedded Mainline FDT only. Fixed GOP keeps the firmware video mode.", Display, ARRAY_SIZE (Display), Policy != 0) :
          Feature == M6_EMMC_VISIBLE ?
-         PickListAt (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. Runtime NV writes unavailable.", Storage, ARRAY_SIZE (Storage)) :
-         PickListAt (&Setup->Console, UsbRole ? L"USB controller role" :
+         Choose (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. Runtime NV writes unavailable.", Storage, ARRAY_SIZE (Storage), Policy != 0) :
+         Choose (&Setup->Console, UsbRole ? L"USB controller role" :
                      (Feature == M6_GPU_DISABLED ? L"GPU in OS FDT" : L"NPU in OS FDT"),
                     L"Applies to the embedded OS FDT on the next restart.",
-                    UsbRole ? Usb : Device, UsbRole ? ARRAY_SIZE (Usb) : ARRAY_SIZE (Device));
+                    UsbRole ? Usb : Device, UsbRole ? ARRAY_SIZE (Usb) : ARRAY_SIZE (Device),
+                    UsbRole && Policy == M6_USB_OTG ? 2 : (Policy != 0));
   if (Pick == MAX_UINTN) {
     return;
   }

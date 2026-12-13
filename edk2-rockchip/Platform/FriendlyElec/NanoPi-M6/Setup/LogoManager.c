@@ -175,6 +175,7 @@ Preview (
     ReadKey (&Setup->Console);
     gST->ConOut->ClearScreen (gST->ConOut);
   }
+  Invalidate (&Setup->Console);
 }
 
 VOID
@@ -235,7 +236,7 @@ LogoManager (
         Message (&Setup->Console, L"Logo metadata", State);
         break;
       case 2:
-        Choice = PickList (&Setup->Console, L"Boot logo mode", mModes, ARRAY_SIZE (mModes));
+        Choice = Choose (&Setup->Console, L"Boot logo mode", NULL, mModes, ARRAY_SIZE (mModes), SettingNumber (Setup, SettingLogo));
         if (Choice != MAX_UINTN) {
           SetMode (Setup, (UINT32)Choice);
         }

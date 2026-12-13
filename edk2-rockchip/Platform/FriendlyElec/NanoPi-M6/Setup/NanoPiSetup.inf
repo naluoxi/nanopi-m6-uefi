@@ -62,6 +62,7 @@
   gM6NetworkBootGuid
   gM6RecoveryBootGuid
   gNetworkStackConfigFormSetGuid
+  gEfiImageSecurityDatabaseGuid
   gEfiGlobalVariableGuid
   gEfiFileInfoGuid
   gEfiFileSystemInfoGuid
