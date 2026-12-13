@@ -300,7 +300,7 @@ SelectClass (SETUP *Setup, UINTN Index, INTN Delta)
   M6Decode (&Policy, Item->Pending, Item->PendingSize);
   Choice = Delta ? (Policy.Slot[Index] + 4 + Delta) % 4 :
            Choose (&Setup->Console, L"Boot Option Priorities", NULL, mClasses, ARRAY_SIZE (mClasses), Policy.Slot[Index]);
-  if (Choice >= ARRAY_SIZE (mClasses)) {
+  if (Choice >= ARRAY_SIZE (mClasses) || Choice == Policy.Slot[Index]) {
     return;
   }
   for (I = 0; I < 4; I++) {
