@@ -621,12 +621,13 @@ RunSetup (
 
   Status = SettingsOpen (&Setup);
   if (EFI_ERROR (Status)) {
-    FreePool (Setup.Console.Line);
+    CloseDisplay (&Setup.Console);
     return Status;
   }
 
   Attribute = gST->ConOut->Mode->Attribute;
   Cursor = gST->ConOut->Mode->CursorVisible;
+  gST->ConOut->EnableCursor (gST->ConOut, FALSE);
   if (PickerOnly) {
     BootItems (&Setup, PickDirect);
   }
@@ -709,7 +710,7 @@ RunSetup (
   gST->ConOut->ClearScreen (gST->ConOut);
   gST->ConOut->EnableCursor (gST->ConOut, Cursor);
   SettingsClose (&Setup);
-  FreePool (Setup.Console.Line);
+  CloseDisplay (&Setup.Console);
   return EFI_SUCCESS;
 }
 

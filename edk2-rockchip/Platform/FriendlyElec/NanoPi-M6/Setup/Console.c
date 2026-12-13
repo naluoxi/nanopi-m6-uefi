@@ -32,9 +32,9 @@ ConsoleOpen (
     return EFI_UNSUPPORTED;
   }
 
-  Console->Line = AllocatePool ((Console->Columns + 1) * sizeof (CHAR16));
-  if (Console->Line == NULL) {
-    return EFI_OUT_OF_RESOURCES;
+  Status = InitDisplay (Console);
+  if (EFI_ERROR (Status)) {
+    return Status;
   }
 
   gBS->HandleProtocol (
@@ -56,7 +56,10 @@ ToggleConsoleMode (
   UINTN BestRows;
   UINTN Columns;
   UINTN Rows;
-  CHAR16 *Line;
+  if (Console->Display != NULL) {
+    Zoom (Console);
+    return;
+  }
 
   if (EFI_ERROR (Out->QueryMode (Out, Best, &BestColumns, &BestRows))) {
     return;
@@ -78,21 +81,9 @@ ToggleConsoleMode (
     return;
   }
 
-  Line = AllocatePool ((BestColumns + 1) * sizeof (CHAR16));
-  if (Line == NULL) {
-    return;
+  if (EFI_ERROR (ResizeText (Console, BestColumns, BestRows, Best))) {
+    Message (Console, L"Console mode", L"The text console could not switch mode.");
   }
-
-  if (EFI_ERROR (Out->SetMode (Out, Best))) {
-    FreePool (Line);
-    Message (Console, L"Console mode", L"The active text consoles could not switch mode.");
-    return;
-  }
-
-  FreePool (Console->Line);
-  Console->Line = Line;
-  Console->Columns = BestColumns;
-  Console->Rows = BestRows;
 }
 
 VOID
@@ -124,10 +115,20 @@ DrawLine (
     CopyMem (Console->Line + Width - 3, L"...", 3 * sizeof (CHAR16));
   }
 
-  Console->Line[Width] = L'\0';
-  gST->ConOut->SetAttribute (gST->ConOut, Attr);
-  gST->ConOut->SetCursorPosition (gST->ConOut, Col, Row);
-  gST->ConOut->OutputString (gST->ConOut, Console->Line);
+  for (Index = 0; Index < Width; Index++) {
+    Console->Frame[Row * Console->Columns + Col + Index] = (UINT32)(Attr << 16) |
+      ((Width == 1 && Text[0] == L'|') ? 12 : Console->Line[Index]);
+  }
+}
+
+STATIC VOID
+Rule (SETUP_CONSOLE *Console, UINTN Row, UINTN Left, UINTN Right, UINTN Divider, UINTN Links)
+{
+  UINTN X;
+  for (X = Left; X <= Right; X++) {
+    Console->Frame[Row * Console->Columns + X] = (CONTENT << 16) |
+      (X == Left ? 2 | Links : X == Right ? 1 | Links : X == Divider ? 3 | Links : 3);
+  }
 }
 
 VOID
@@ -140,14 +141,15 @@ DrawFrame (
   UINTN Row;
   UINTN Left;
 
-  gST->ConOut->EnableCursor (gST->ConOut, FALSE);
+
   DrawLine (Console, 0, 0, Console->Columns, BACKGROUND, L"");
   Left = (Console->Columns - 1 - StrLen (SETUP_NAME)) / 2;
   DrawLine (Console, 0, Left, StrLen (SETUP_NAME), BACKGROUND, SETUP_NAME);
   DrawLine (Console, 1, 0, Console->Columns, BACKGROUND, Title);
   DrawRule (Console, 2, 0);
   for (Row = 3; Row + 3 < Console->Rows; Row++) {
-    DrawLine (Console, Row, 0, Console->Columns, CONTENT, L"|");
+    DrawLine (Console, Row, 0, Console->Columns, CONTENT, L"");
+    DrawLine (Console, Row, 0, 1, CONTENT, L"|");
     DrawLine (Console, Row, Console->Columns - 2, 1, CONTENT, L"|");
   }
 
@@ -163,16 +165,7 @@ DrawRule (
   IN UINTN Divider
   )
 {
-  UINTN Right = Console->Columns - 2;
-
-  for (UINTN Index = 0; Index <= Right; Index++) {
-    Console->Line[Index] = (Index == 0 || Index == Divider || Index == Right) ? L'+' : L'-';
-  }
-
-  Console->Line[Right + 1] = 0;
-  gST->ConOut->SetAttribute (gST->ConOut, CONTENT);
-  gST->ConOut->SetCursorPosition (gST->ConOut, 0, Row);
-  gST->ConOut->OutputString (gST->ConOut, Console->Line);
+  Rule (Console, Row, 0, Console->Columns - 2, Divider, Row == 2 ? 8 : (Row == Console->Rows - 3 ? 4 : 12));
 }
 
 UINTN
@@ -194,11 +187,11 @@ DrawWrapped (
   Width = MIN (Width, ARRAY_SIZE (Line) - 1);
   while (*Text != 0) {
     Count = 0;
-    while (Count < Width && Text[Count] != 0 && Text[Count] != L'\n') {
+    while (Count < Width && Text[Count] != 0 && Text[Count] != L'\n' && Text[Count] != L'\r') {
       Count++;
     }
 
-    if (Count == Width && Text[Count] != L' ' && Text[Count] != 0) {
+    if (Count == Width && Text[Count] > L' ' && Text[Count] != 0) {
       Split = Count;
       while (Split != 0 && Text[Split] != L' ') {
         Split--;
@@ -221,6 +214,9 @@ DrawWrapped (
       Text++;
     }
 
+    if (*Text == L'\r') {
+      Text++;
+    }
     if (*Text == L'\n') {
       Text++;
     }
@@ -240,6 +236,7 @@ ReadKey (
   EFI_STATUS    Status;
   UINTN         Index;
 
+  Present (Console);
   ZeroMem (&Key, sizeof (Key));
   Event = Console->InputEx != NULL ? Console->InputEx->WaitForKeyEx : gST->ConIn->WaitForKey;
   do {
@@ -266,34 +263,82 @@ ReadKey (
   return Key;
 }
 
-BOOLEAN
-Confirm (
-  IN SETUP_CONSOLE *Console,
-  IN CONST CHAR16 *Title,
-  IN CONST CHAR16 *Text
-  )
+typedef struct {
+  UINT32 *Saved;
+  UINTN  Left;
+  UINTN  Top;
+  UINTN  Width;
+} DIALOG;
+
+STATIC VOID
+DialogOpen (SETUP_CONSOLE *C, DIALOG *Box, CONST CHAR16 *Title, UINTN Width, UINTN Height)
+{
+  UINTN X = (C->Columns - Width) / 2;
+  UINTN Y = (C->Rows - Height) / 2;
+  UINTN I;
+  UINTN N = MIN (Width - 2, StrLen (Title));
+
+  Box->Saved = AllocateCopyPool (C->Columns * C->Rows * sizeof (UINT32), C->Frame);
+  Box->Left = X + 2;
+  Box->Top = Y + 2;
+  Box->Width = Width - 4;
+  for (I = 1; I < Height; I++) {
+    DrawLine (C, Y + I, X + 1, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_BLACK), L"");
+    if (I + 1 < Height) {
+      DrawLine (C, Y + I, X, Width, CONTENT, L"");
+      DrawLine (C, Y + I, X, 1, CONTENT, L"|");
+      DrawLine (C, Y + I, X + Width - 1, 1, CONTENT, L"|");
+    }
+  }
+  Rule (C, Y, X, X + Width - 1, 0, 8);
+  Rule (C, Y + Height - 1, X, X + Width - 1, 0, 4);
+  DrawLine (C, Y, X + (Width - N) / 2, N, SELECTED, Title);
+}
+
+STATIC VOID
+DialogClose (SETUP_CONSOLE *C, DIALOG *Box)
+{
+  if (Box->Saved != NULL) {
+    CopyMem (C->Frame, Box->Saved, C->Columns * C->Rows * sizeof (UINT32));
+    FreePool (Box->Saved);
+  }
+}
+
+STATIC BOOLEAN
+Notice (SETUP_CONSOLE *C, CONST CHAR16 *Title, CONST CHAR16 *Text, BOOLEAN Question)
 {
   EFI_INPUT_KEY Key;
+  DIALOG Box;
   BOOLEAN Yes = FALSE;
   UINTN First = 0;
-  UINTN Rows = Console->Rows - 10;
-  UINTN Lines;
+  UINTN Width = MIN (C->Columns - 6, Question ? 56 : 74);
+  UINTN Lines = DrawWrapped (C, 0, 0, Width - 4, 0, Text, 0);
+  UINTN Rows = MIN (Lines, C->Rows - 9);
+  UINTN I;
+  UINTN Y;
 
+  DialogOpen (C, &Box, Title, Width, Rows + 6);
+  Y = Box.Top + Rows + 1;
   for (;;) {
-    DrawFrame (Console, Title, L"Left/Right Select  PgUp/PgDn Scroll  Enter Confirm  Esc Cancel");
-    Lines = DrawWrapped (Console, 4, 2, Console->Columns - 4, Rows, Text, First);
-    DrawLine (Console, Console->Rows - 5, 4, 9, Yes ? SELECTED : CONTENT, L" Yes ");
-    DrawLine (Console, Console->Rows - 5, 15, 9, Yes ? CONTENT : SELECTED, L" No ");
-    Key = ReadKey (Console);
-    if (Key.ScanCode == SCAN_ESC) {
-      return FALSE;
+    for (I = 0; I < Rows; I++) {
+      DrawLine (C, Box.Top + I, Box.Left, Box.Width, CONTENT, L"");
     }
-
-    if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      return Yes;
+    DrawWrapped (C, Box.Top, Box.Left, Box.Width, Rows, Text, First);
+    if (Lines > Rows) {
+      DrawLine (C, Y + 2, Box.Left, 11, CONTENT, L" PgUp/PgDn ");
     }
-
-    if ((Key.ScanCode == SCAN_LEFT) || (Key.ScanCode == SCAN_RIGHT)) {
+    if (Question) {
+      DrawLine (C, Y, Box.Left + Box.Width / 2 - 10, 8, Yes ? SELECTED : CONTENT, L"  Yes");
+      DrawLine (C, Y, Box.Left + Box.Width / 2 + 2, 8, Yes ? CONTENT : SELECTED, L"   No");
+    } else {
+      DrawLine (C, Y, Box.Left + Box.Width / 2 - 4, 8, SELECTED, L"   OK");
+    }
+    Key = ReadKey (C);
+    if (Key.ScanCode == SCAN_ESC || Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+      DialogClose (C, &Box);
+      return Key.ScanCode != SCAN_ESC && Yes;
+    }
+    if (Key.ScanCode == SCAN_LEFT || Key.ScanCode == SCAN_RIGHT) {
       Yes = !Yes;
     } else if (Key.ScanCode == SCAN_PAGE_DOWN && First + Rows < Lines) {
       First += Rows;
@@ -303,28 +348,57 @@ Confirm (
   }
 }
 
-VOID
-Message (
-  IN SETUP_CONSOLE *Console,
-  IN CONST CHAR16 *Title,
-  IN CONST CHAR16 *Text
-  )
+BOOLEAN
+Confirm (SETUP_CONSOLE *Console, CONST CHAR16 *Title, CONST CHAR16 *Text)
 {
-  EFI_INPUT_KEY Key;
-  UINTN First = 0;
-  UINTN Rows = Console->Rows - 8;
-  UINTN Lines;
+  return Notice (Console, Title, Text, TRUE);
+}
 
-  do {
-    DrawFrame (Console, Title, L"PgUp/PgDn Scroll   Enter/Esc Back");
-    Lines = DrawWrapped (Console, 4, 2, Console->Columns - 4, Rows, Text, First);
-    Key = ReadKey (Console);
-    if (Key.ScanCode == SCAN_PAGE_DOWN && First + Rows < Lines) {
-      First += Rows;
-    } else if (Key.ScanCode == SCAN_PAGE_UP) {
-      First = First >= Rows ? First - Rows : 0;
+VOID
+Message (SETUP_CONSOLE *Console, CONST CHAR16 *Title, CONST CHAR16 *Text)
+{
+  Notice (Console, Title, Text, FALSE);
+}
+
+UINTN
+Choose (SETUP_CONSOLE *C, CONST CHAR16 *Title, CONST CHAR16 *Hint,
+        CONST CHAR16 *CONST *Items, UINTN Count, UINTN Current)
+{
+  DIALOG Box;
+  EFI_INPUT_KEY Key;
+  UINTN Pick = Current < Count ? Current : 0;
+  UINTN First = 0;
+  UINTN Width = MAX (32, StrLen (Title) + 8);
+  UINTN Lines;
+  UINTN Rows;
+  UINTN I;
+
+  if (Count == 0) {
+    return MAX_UINTN;
+  }
+  for (I = 0; I < Count; I++) {
+    Width = MAX (Width, StrLen (Items[I]) + 8);
+  }
+  Width = MIN (C->Columns - 6, Hint == NULL ? Width : MAX (Width, 48));
+  Lines = Hint == NULL ? 0 : MIN (3, DrawWrapped (C, 0, 0, Width - 4, 0, Hint, 0)) + 1;
+  Rows = MIN (Count, C->Rows - Lines - 7);
+  DialogOpen (C, &Box, Title, Width, Rows + Lines + 4);
+  if (Hint != NULL) {
+    DrawWrapped (C, Box.Top, Box.Left, Box.Width, Lines - 1, Hint, 0);
+  }
+  MoveSelection (&Pick, &First, Count, Rows, SCAN_NULL);
+  for (;;) {
+    for (I = 0; I < Rows; I++) {
+      DrawLine (C, Box.Top + Lines + I, Box.Left, Box.Width,
+                First + I == Pick ? SELECTED : CONTENT, Items[First + I]);
     }
-  } while ((Key.ScanCode != SCAN_ESC) && (Key.UnicodeChar != CHAR_CARRIAGE_RETURN));
+    Key = ReadKey (C);
+    if (Key.ScanCode == SCAN_ESC || Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+      DialogClose (C, &Box);
+      return Key.ScanCode == SCAN_ESC ? MAX_UINTN : Pick;
+    }
+    MoveSelection (&Pick, &First, Count, Rows, Key.ScanCode);
+  }
 }
 
 VOID
@@ -352,18 +426,18 @@ EditText (
   UINTN Length;
   UINTN Start;
 
-  DrawFrame (Console, Title, L"Type text    Backspace Remove    Enter Confirm    Esc Cancel");
+  DIALOG Box;
+  DialogOpen (Console, &Box, Title, MIN (Console->Columns - 6, 68), 7);
   Length = StrLen (Text);
   for (;;) {
-    Start = Length > Console->Columns - 6 ? Length - (Console->Columns - 6) : 0;
-    DrawLine (Console, 5, 2, Console->Columns - 4, EFI_TEXT_ATTR (EFI_WHITE, EFI_BLUE), Text + Start);
+    Start = Length >= Box.Width ? Length - Box.Width + 1 : 0;
+    DrawLine (Console, Box.Top, Box.Left, Box.Width, SELECTED, Text + Start);
+    DrawLine (Console, Box.Top, Box.Left + Length - Start, 1, SELECTED, L"_");
+    DrawLine (Console, Box.Top + 2, Box.Left, Box.Width, CONTENT, L"Enter Accept    Esc Cancel");
     Key = ReadKey (Console);
-    if (Key.ScanCode == SCAN_ESC) {
-      return FALSE;
-    }
-
-    if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      return Length != 0;
+    if (Key.ScanCode == SCAN_ESC || Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+      DialogClose (Console, &Box);
+      return Key.ScanCode != SCAN_ESC && Length != 0;
     }
 
     if ((Key.UnicodeChar == CHAR_BACKSPACE) && (Length != 0)) {
