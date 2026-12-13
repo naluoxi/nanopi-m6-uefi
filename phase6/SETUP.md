@@ -1,6 +1,6 @@
 # NanoPi Setup and Boot Picker
 
-Follow-up design — [single-page mixed boot priorities](BOOT-PRIORITIES.md). Confirmed for future work. The sections below describe the shipped implementation.
+Phase 6.7 adds [single-page mixed boot priorities](BOOT-PRIORITIES.md) and clears the inherited EFI application watchdog on entry to Setup and F12.
 
 The two AArch64 EFI applications share a renderer and the existing Setup settings model. The design follows classic PC setup conventions. No vendor artwork, binary UI library or external font is required.
 
@@ -29,7 +29,7 @@ F3 in Boot Manager reveals disconnected GPT entries and firmware-internal record
 
 Short HD paths resolve against a present partition signature. The longest matching whole-device Block I/O path supplies disk capacity. The pinned NvmExpressDxe exposes namespace data via Identify. The model comes from the ComponentName2 child name when the driver reports the expected layout. Unknown layouts retain a generic disk label.
 
-Disk and USB priority menus offer a per-drive view and an all-device order. Reordering a filtered view exchanges the corresponding class positions. Saved loaders continue to use BootOrder, discovered candidates use the existing positions in M6BootPolicy. Network remains a list of methods. No new variable format is required.
+Phase 6.7 supersedes the 6.4 drive submenus. Enter on any Boot Option selects an online loader or a class. Network method order and the standard BootOrder editor remain available.
 
 ## 6.5 Acceptance
 
