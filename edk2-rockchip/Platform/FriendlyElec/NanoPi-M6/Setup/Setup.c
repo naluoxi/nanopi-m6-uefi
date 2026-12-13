@@ -817,6 +817,12 @@ RunSetup (
   UINTN *Row;
 
   ZeroMem (&Setup, sizeof (Setup));
+  // Both interactive applications inherit the boot option's five-minute
+  // timer. The boot manager arms a fresh timer for each subsequent boot.
+  Status = gBS->SetWatchdogTimer (0, 0, 0, NULL);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
   Status = ConsoleOpen (&Setup.Console);
   if (EFI_ERROR (Status)) {
     return Status;
