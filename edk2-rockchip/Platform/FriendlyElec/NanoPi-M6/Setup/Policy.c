@@ -29,24 +29,38 @@ typedef struct {
 VOID
 M6Decode (M6_POLICY *Policy, CONST VOID *Data, UINTN Size)
 {
-  STATIC CONST M6_POLICY Default = { 1, {DiskGroup, UsbGroup, NetGroup, Disabled}, {{0}} };
+  STATIC CONST M6_POLICY Default = { 2, {0}, {{0}}, {DiskGroup, UsbGroup, NetGroup} };
   UINTN I;
-  UINTN Used = 0;
+  UINTN J;
 
-  if (Size == sizeof (*Policy) && Data != NULL) {
+  *Policy = Default;
+  if (Data == NULL) {
+    return;
+  }
+  if (Size == OFFSET_OF (M6_POLICY, Slot) && ReadUnaligned32 ((UINT32 *)Data) == 1) {
     CopyMem (Policy, Data, Size);
-    for (I = 0; I < 4; I++) {
-      UINT8 G = Policy->Slot[I];
-      if (G >= AllGroups || (G && (Used & (1U << G)))) {
-        break;
-      }
-      Used |= 1U << G;
+    Policy->Version = 2;
+    for (I = 0; I < ARRAY_SIZE (Policy->Legacy); I++) {
+      Policy->Slot[I] = Policy->Legacy[I];
     }
-    if (I == 4 && Policy->Version == 1) {
+  } else if (Size == sizeof (*Policy) && ReadUnaligned32 ((UINT32 *)Data) == 2) {
+    CopyMem (Policy, Data, Size);
+  } else {
+    return;
+  }
+  for (I = 0; I < ARRAY_SIZE (Policy->Slot); I++) {
+    UINT64 Key = Policy->Slot[I];
+    if (Key >= AllGroups && !(Key & BIT63)) {
+      *Policy = Default;
       return;
     }
+    for (J = 0; Key && J < I; J++) {
+      if (Policy->Slot[J] == Key) {
+        *Policy = Default;
+        return;
+      }
+    }
   }
-  *Policy = Default;
 }
 
 STATIC PATH *
@@ -73,6 +87,45 @@ M6Identity (PATH *Path)
 {
   Path = Canonical (Path);
   return CalculateCrc32 (Path, GetDevicePathSize (Path));
+}
+
+// Like Same(), ignore the host prefix of a hard drive path and fold
+// file name case. Never pin a Boot number, menu label or enumeration index.
+UINT64
+M6TargetKey (PATH *Path)
+{
+  UINT64 Hash = 14695981039346656037ULL;
+  UINTN I;
+  for (Path = Canonical (Path); !IsDevicePathEnd (Path); Path = NextDevicePathNode (Path)) {
+    for (I = 0; I < DevicePathNodeLength (Path); I++) {
+      UINT16 Value = ((UINT8 *)Path)[I];
+      if (I >= sizeof (PATH) && DevicePathType (Path) == MEDIA_DEVICE_PATH &&
+          DevicePathSubType (Path) == MEDIA_FILEPATH_DP && I + 1 < DevicePathNodeLength (Path)) {
+        Value = CharToUpper (ReadUnaligned16 ((UINT16 *)((UINT8 *)Path + I)));
+        I++;
+      }
+      Hash = (Hash ^ Value) * 1099511628211ULL;
+    }
+  }
+  return Hash | BIT63;
+}
+
+// A pinned loader is reserved even if its class occurs earlier.
+UINTN
+M6Owner (M6_POLICY *Policy, UINT64 Key, UINTN Group)
+{
+  UINTN I;
+  UINTN Class = MAX_UINTN;
+
+  for (I = 0; I < ARRAY_SIZE (Policy->Slot); I++) {
+    if (Policy->Slot[I] == Key) {
+      return I;
+    }
+    if (Policy->Slot[I] == Group) {
+      Class = I;
+    }
+  }
+  return Class;
 }
 
 STATIC BOOLEAN
@@ -367,7 +420,7 @@ Interleave (VIEW *View, UINTN Start, UINTN Dynamic, M6_POLICY *Policy)
 }
 
 EFI_BOOT_MANAGER_LOAD_OPTION *
-M6Candidates (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINTN *Count)
+M6Inventory (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINTN *Count, UINTN Ends[AllGroups])
 {
   EFI_HANDLE *Handles = NULL;
   UINTN Volumes = 0;
@@ -378,6 +431,7 @@ M6Candidates (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINT
   CHAR16 Name[10];
   VIEW V = {0};
 
+  ZeroMem (Ends, AllGroups * sizeof (UINTN));
   *Count = 0;
   V.Limit = 128 + Length;
   V.List = AllocateZeroPool (V.Limit * sizeof (OPTION));
@@ -399,11 +453,8 @@ M6Candidates (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINT
                                         NULL, &Volumes, &Handles))) {
     Volumes = 0;
   }
-  for (I = 0; I < 4; I++) {
-    V.Group = Filter == AllGroups ? I : Filter ? Filter : Policy->Slot[I];
-    if (!V.Group) {
-      continue;
-    }
+  for (I = DiskGroup; I < AllGroups; I++) {
+    V.Group = Filter == AllGroups ? I : Filter;
     Start = V.Count;
     for (J = 0; J < V.SavedCount; J++) {
       Saved (&V, &V.Saved[J], Handles, Volumes);
@@ -415,7 +466,8 @@ M6Candidates (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINT
       }
       Interleave (&V, Start, Dynamic, Policy);
     }
-    if (Filter && Filter != AllGroups) {
+    Ends[V.Group] = V.Count;
+    if (Filter != AllGroups) {
       break;
     }
   }
@@ -433,6 +485,59 @@ M6Candidates (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINT
     return NULL;
   }
   return V.List;
+}
+
+OPTION *
+M6Candidates (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINTN *Count)
+{
+  UINTN Ends[AllGroups];
+  UINTN N;
+  UINTN I;
+  UINTN J;
+  UINTN Group = DiskGroup;
+  UINTN *Owners;
+  OPTION *List;
+  OPTION *Result;
+
+  if (Filter != 0) {
+    return M6Inventory (Policy, Filter, Order, Length, Count, Ends);
+  }
+
+  *Count = 0;
+  List = M6Inventory (Policy, AllGroups, Order, Length, &N, Ends);
+  if (!List) {
+    return NULL;
+  }
+  Owners = AllocatePool (N * sizeof (*Owners));
+  Result = AllocatePool (N * sizeof (*Result));
+  if (!Owners || !Result) {
+    if (Owners) { FreePool (Owners); }
+    if (Result) { FreePool (Result); }
+    EfiBootManagerFreeLoadOptions (List, N);
+    return NULL;
+  }
+  for (I = 0; I < N; I++) {
+    while (I >= Ends[Group]) { Group++; }
+    Owners[I] = M6Owner (Policy, M6TargetKey (List[I].FilePath), Group);
+    if (Owners[I] == MAX_UINTN) {
+      EfiBootManagerFreeLoadOption (&List[I]);
+    }
+  }
+  // Stable within each class. Transfer ownership of each selected option once.
+  for (J = 0; J < ARRAY_SIZE (Policy->Slot); J++) {
+    for (I = 0; I < N; I++) {
+      if (Owners[I] == J) {
+        Result[(*Count)++] = List[I];
+      }
+    }
+  }
+  FreePool (Owners);
+  FreePool (List);
+  if (!*Count) {
+    FreePool (Result);
+    return NULL;
+  }
+  return Result;
 }
 
 OPTION *

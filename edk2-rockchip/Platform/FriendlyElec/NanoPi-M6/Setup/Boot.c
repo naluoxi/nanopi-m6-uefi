@@ -203,7 +203,6 @@ MoveOption (
   return EFI_SUCCESS;
 }
 
-STATIC
 VOID
 ShowBootDetails (
   IN SETUP_CONSOLE *Console,
@@ -329,13 +328,38 @@ Adapter (EFI_BOOT_MANAGER_LOAD_OPTION *Item, EFI_DEVICE_PATH_PROTOCOL *Only)
   return AdapterPrefix (Item->FilePath) != 0 ? Item->FilePath : NULL;
 }
 
+// Identical models, partition numbers and labels can still refer to
+// different ESPs. Show a short path tag only in that ambiguous case.
+VOID
+LoaderName (EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index,
+            CHAR16 *Text, UINTN Size, BOOLEAN Picker)
+{
+  CHAR16 Device[96];
+  CHAR16 Other[96];
+  CHAR16 Tag[16] = {0};
+  UINTN I;
+  EFI_BOOT_MANAGER_LOAD_OPTION *Option = &List[Index];
+
+  CandidateLabel (Option->FilePath, Device, sizeof (Device));
+  for (I = 0; I < Count; I++) {
+    if (I == Index || StrCmp (List[I].Description, Option->Description) != 0) {
+      continue;
+    }
+    CandidateLabel (List[I].FilePath, Other, sizeof (Other));
+    if (StrCmp (Device, Other) == 0) {
+      UnicodeSPrint (Tag, sizeof (Tag), L" #%08x", (UINT32)M6TargetKey (Option->FilePath));
+      break;
+    }
+  }
+  UnicodeSPrint (Text, Size, Picker ? L"%s%s  [%s]" : L"%s%s (%s)", Option->Description, Tag, Device);
+}
+
 BOOLEAN
 OneTimeLabel (EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index,
               CHAR16 *Label, UINTN Size)
 {
   EFI_DEVICE_PATH_PROTOCOL *Only = OnlyAdapter (List, Count);
   EFI_DEVICE_PATH_PROTOCOL *Path = Adapter (&List[Index], Only);
-  CHAR16 Device[96];
   UINTN I;
 
   if (Path != NULL) {
@@ -352,8 +376,7 @@ OneTimeLabel (EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index,
   } else if (IsFvAppPath (List[Index].FilePath, &gUefiShellFileGuid)) {
     UnicodeSPrint (Label, Size, L"UEFI Shell  [Firmware]");
   } else {
-    CandidateLabel (List[Index].FilePath, Device, sizeof (Device));
-    UnicodeSPrint (Label, Size, L"%s  [%s]", List[Index].Description, Device);
+    LoaderName (List, Count, Index, Label, Size, TRUE);
   }
   return TRUE;
 }

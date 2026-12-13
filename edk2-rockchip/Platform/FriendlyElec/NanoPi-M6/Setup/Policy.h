@@ -14,9 +14,16 @@ typedef struct {
 
 typedef struct {
   UINT32 Version;
-  UINT8 Slot[4];
+  UINT8 Legacy[4];
   M6_POSITION Positions[64]; // Only discovered files need positions outside BootOrder.
+  UINT64 Slot[32]; // Zero, group, or a canonical device path key with bit 63 set.
 } M6_POLICY;
+
+UINT64 M6TargetKey (EFI_DEVICE_PATH_PROTOCOL *Path);
+UINTN M6Owner (M6_POLICY *Policy, UINT64 Key, UINTN Group);
+EFI_BOOT_MANAGER_LOAD_OPTION *
+M6Inventory (M6_POLICY *Policy, UINTN Filter, UINT16 *Order, UINTN Length, UINTN *Count,
+             UINTN Ends[AllGroups]);
 
 VOID M6Decode (M6_POLICY *Policy, CONST VOID *Data, UINTN Size);
 UINT32 M6Identity (EFI_DEVICE_PATH_PROTOCOL *Path);

@@ -16,8 +16,7 @@ typedef enum {
   UsbRole, GpuPolicy, NpuPolicy, EmmcPolicy, DisplayPolicy, PcieDetails,
   FdtMode,
   TableMode,
-  Slot1, Slot2, Slot3, Slot4,
-  HardPriorities, UsbPriorities, NetPriorities,
+  PrioritySlot, NetPriorities,
   Compatibility,
   BootOrder,
   CreateEntry,
@@ -114,15 +113,9 @@ STATIC CONST ROW mSecurity[] = {
   { L"Revoked signatures (dbx)", DenyDb, L"Signature database of revoked EFI images." },
 };
 
-STATIC CONST CHAR16 *CONST mClasses[] = { L"Disabled", L"Hard Disk", L"USB Device", L"Network" };
+STATIC CONST CHAR16 *CONST mClasses[] = { L"Disabled", L"UEFI Hard Disk", L"UEFI USB Device", L"UEFI Network" };
 
 STATIC CONST ROW mBoot[] = {
-  { L"Boot Option #1", Slot1, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
-  { L"Boot Option #2", Slot2, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
-  { L"Boot Option #3", Slot3, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
-  { L"Boot Option #4", Slot4, L"Enter selects a class. Moving an assigned class swaps slots. Disabled slots are skipped. F12 remains available." },
-  { L"Hard Disk Boot Priorities", HardPriorities, L"F5/F6 move saved loaders and detected ESP files within this class." },
-  { L"USB Boot Priorities", UsbPriorities, L"USB disks and virtual installation media." },
   { L"Network Boot Priorities", NetPriorities, L"Order the available UEFI network boot methods." },
   { L"Boot Manager / BootOrder", BootOrder, L"F5/F6 edit BootOrder within each class. Class slots take precedence." },
   { L"Add EFI boot entry", CreateEntry, L"Browse an EFI file. The confirmed new entry is written immediately." },
@@ -219,17 +212,6 @@ RowValue (
     case Compatibility:
       UnicodeSPrint (Value, 200, L"[%s]", CompatibilityEnabled (Setup) ? L"Enabled" : L"Disabled");
       break;
-    case Slot1:
-    case Slot2:
-    case Slot3:
-    case Slot4:
-    {
-      M6_POLICY Policy;
-      SETTING *Item = &Setup->Settings[SettingPriority];
-      M6Decode (&Policy, Item->Pending, Item->PendingSize);
-      UnicodeSPrint (Value, 200, L"[%s]", mClasses[Policy.Slot[Action - Slot1]]);
-      break;
-    }
     case CpuLittle:
     case CpuBig01:
     case CpuBig23:
@@ -300,30 +282,156 @@ RowValue (
   }
 }
 
-STATIC VOID
-SelectClass (SETUP *Setup, UINTN Index, INTN Delta)
-{
+#define MAX_SLOTS ARRAY_SIZE (((M6_POLICY *)0)->Slot)
+typedef struct {
+  ROW Rows[MAX_SLOTS + ARRAY_SIZE (mBoot)];
+  CHAR16 Names[MAX_SLOTS][24];
+  CHAR16 Values[MAX_SLOTS][100];
+  UINTN Index[MAX_SLOTS];
+  UINTN Preview[MAX_SLOTS];
+  UINTN Visible;
   M6_POLICY Policy;
-  SETTING *Item = &Setup->Settings[SettingPriority];
-  UINTN I;
-  UINTN Choice;
-  EFI_STATUS Status;
+  EFI_BOOT_MANAGER_LOAD_OPTION *List;
+  UINTN Count;
+  UINTN Ends[AllGroups];
+  BOOLEAN Loaded;
+} BOOT_VIEW;
 
-  M6Decode (&Policy, Item->Pending, Item->PendingSize);
-  Choice = Delta ? (Policy.Slot[Index] + 4 + Delta) % 4 :
-           Choose (&Setup->Console, L"Boot Option Priorities", NULL, mClasses, ARRAY_SIZE (mClasses), Policy.Slot[Index]);
-  if (Choice >= ARRAY_SIZE (mClasses) || Choice == Policy.Slot[Index]) {
-    return;
-  }
-  for (I = 0; I < 4; I++) {
-    if (Choice && Policy.Slot[I] == Choice) {
-      Policy.Slot[I] = Policy.Slot[Index];
+STATIC UINTN
+FindLoader (BOOT_VIEW *View, UINT64 Key)
+{
+  UINTN I;
+  for (I = 0; I < View->Ends[UsbGroup]; I++) {
+    if (M6TargetKey (View->List[I].FilePath) == Key) {
+      return I;
     }
   }
-  Policy.Slot[Index] = (UINT8)Choice;
-  Status = PendingSet (Item, sizeof (Policy), &Policy);
+  return MAX_UINTN;
+}
+
+STATIC VOID
+BuildBootPage (SETUP *Setup, BOOT_VIEW *View, PAGE *Page)
+{
+  SETTING *Item = &Setup->Settings[SettingPriority];
+  SETTING *Order = &Setup->Settings[SettingOrder];
+  M6_POLICY *Policy = &View->Policy;
+  UINTN I;
+  UINTN J;
+  UINTN N = 0;
+  UINTN Last = 0;
+
+  M6Decode (Policy, Item->Pending, Item->PendingSize);
+  if (!View->Loaded) {
+    EfiBootManagerConnectAll ();
+    View->List = M6Inventory (Policy, AllGroups, Order->Pending, Order->PendingSize / 2,
+                              &View->Count, View->Ends);
+    View->Loaded = TRUE;
+  }
+
+  // Keep absent pins in the backing array, including during unrelated edits.
+  for (I = 0; I < MAX_SLOTS; I++) {
+    UINT64 Key = Policy->Slot[I];
+    UINTN Target = MAX_UINTN;
+
+    if (Key & BIT63) {
+      Target = FindLoader (View, Key);
+      if (Target == MAX_UINTN) {
+        continue;
+      }
+    }
+    if (Key) {
+      Last = N + 1;
+    }
+    View->Index[N] = I;
+    UnicodeSPrint (View->Names[N], sizeof (View->Names[N]), L"Boot Option #%u", N + 1);
+    View->Rows[N].Label = View->Names[N];
+    View->Rows[N].Action = PrioritySlot;
+    View->Rows[N].Help = L"Enter selects a loader or class. F5/F6 move. F1 shows details.";
+    if (Target != MAX_UINTN) {
+      CHAR16 Text[100];
+      LoaderName (View->List, View->Ends[UsbGroup], Target, Text, sizeof (Text), FALSE);
+      UnicodeSPrint (View->Values[N], sizeof (View->Values[N]), L"[%s]", Text);
+      View->Rows[N].Help = L"Fixed loader. Hidden when absent. F1 details. Keep a disk class for replacement drives.";
+    } else {
+      if (Key == DiskGroup || Key == UsbGroup) {
+        View->Rows[N].Help = L"Automatically tries remaining loaders, including new drives. Enter to pin one. F1 details.";
+        for (J = View->Ends[Key - 1]; J < View->Ends[Key]; J++) {
+          if (M6Owner (Policy, M6TargetKey (View->List[J].FilePath), Key) == I) {
+            Target = J;
+            break;
+          }
+        }
+      }
+      UnicodeSPrint (View->Values[N], sizeof (View->Values[N]), L"[%s%s%s]", mClasses[Key],
+                     Target == MAX_UINTN ? L"" : L": ", Target == MAX_UINTN ? L"" : View->List[Target].Description);
+    }
+    View->Preview[N++] = Target;
+  }
+  View->Visible = MIN (N, MAX (4, Last + 1));
+  CopyMem (&View->Rows[View->Visible], mBoot, sizeof (mBoot));
+  Page->Rows = View->Rows;
+  Page->Count = View->Visible + ARRAY_SIZE (mBoot);
+}
+
+STATIC VOID
+EditPriority (SETUP *Setup, BOOT_VIEW *View, UINTN *Row, INTN Move)
+{
+  M6_POLICY *Policy = &View->Policy;
+  UINTN Index = View->Index[*Row];
+  UINT64 Old = Policy->Slot[Index];
+  UINTN Other;
+  UINT64 Key;
+  EFI_STATUS Status;
+
+  if (Move != 0) {
+    if ((Move < 0 && !*Row) || (Move > 0 && *Row + 1 >= View->Visible)) {
+      return;
+    }
+    Other = View->Index[*Row + Move];
+    Key = Policy->Slot[Other];
+  } else {
+    UINTN N = View->Ends[UsbGroup];
+    UINTN Current = Old & BIT63 ? FindLoader (View, Old) : N + (Old ? Old - 1 : 3);
+    UINTN Choice;
+    UINTN I;
+    CHAR16 (*Labels)[144] = AllocatePool ((N + 1) * sizeof (*Labels));
+    CONST CHAR16 **Items = AllocatePool ((N + AllGroups) * sizeof (*Items));
+    if (!Labels || !Items) {
+      if (Labels) { FreePool (Labels); }
+      if (Items) { FreePool (Items); }
+      StatusMessage (&Setup->Console, L"Boot options", EFI_OUT_OF_RESOURCES);
+      return;
+    }
+    for (I = 0; I < N; I++) {
+      LoaderName (View->List, N, I, Labels[I], sizeof (*Labels), FALSE);
+      Items[I] = Labels[I];
+    }
+    for (I = 0; I < AllGroups; I++) {
+      Items[N + I] = mClasses[(I + 1) % AllGroups];
+    }
+    Choice = Choose (&Setup->Console, View->Names[*Row], L"Choose a fixed loader or an automatic class. Existing selections swap places.",
+                     Items, N + AllGroups, Current);
+    FreePool (Items);
+    FreePool (Labels);
+    if (Choice >= N + AllGroups || Choice == Current) {
+      return;
+    }
+    Key = Choice < N ? M6TargetKey (View->List[Choice].FilePath) : (Choice - N + 1) % AllGroups;
+    for (Other = 0; Other < MAX_SLOTS; Other++) {
+      if (Key && Policy->Slot[Other] == Key) {
+        break;
+      }
+    }
+  }
+  if (Other < MAX_SLOTS) {
+    Policy->Slot[Other] = Old;
+  }
+  Policy->Slot[Index] = Key;
+  Status = PendingSet (&Setup->Settings[SettingPriority], sizeof (*Policy), Policy);
   if (EFI_ERROR (Status)) {
     StatusMessage (&Setup->Console, L"Cannot edit priority", Status);
+  } else {
+    *Row += Move;
   }
 }
 
@@ -340,12 +448,6 @@ Adjust (
   EFI_STATUS Status;
 
   switch (Action) {
-    case Slot1:
-    case Slot2:
-    case Slot3:
-    case Slot4:
-      SelectClass (Setup, Action - Slot1, Increase ? 1 : -1);
-      return;
     case Compatibility:
     {
       UINT8 Flag = !CompatibilityEnabled (Setup);
@@ -416,10 +518,15 @@ ReviewChanges (SETUP *Setup, BOOLEAN Restart)
     }
     Detail[0] = 0;
     if (I == SettingPriority) {
+      UINTN J;
+      UINTN Pins = 0;
+      UINTN Classes = 0;
       M6Decode (&Policy, Setup->Settings[I].Pending, Setup->Settings[I].PendingSize);
-      UnicodeSPrint (Detail, sizeof (Detail), L"  %s / %s / %s / %s",
-                     mClasses[Policy.Slot[0]], mClasses[Policy.Slot[1]],
-                     mClasses[Policy.Slot[2]], mClasses[Policy.Slot[3]]);
+      for (J = 0; J < MAX_SLOTS; J++) {
+        if (Policy.Slot[J] & BIT63) { Pins++; }
+        else if (Policy.Slot[J]) { Classes++; }
+      }
+      UnicodeSPrint (Detail, sizeof (Detail), L"  %u fixed / %u automatic", Pins, Classes);
     } else if (I == SettingTimeout) {
       UnicodeSPrint (Detail, sizeof (Detail), L"  %u s", SettingNumber (Setup, I));
     } else if (I == SettingFdt || I == SettingTable || I == SettingCompatibility) {
@@ -509,16 +616,8 @@ RunAction (
       }
     }
       break;
-    case Slot1:
-    case Slot2:
-    case Slot3:
-    case Slot4:
-      SelectClass (Setup, Action - Slot1, 0);
-      break;
-    case HardPriorities:
-    case UsbPriorities:
     case NetPriorities:
-      Priorities (Setup, Action - HardPriorities + DiskGroup);
+      Priorities (Setup, NetGroup);
       break;
     case BootOrder:
       BootItems (Setup, PickManage);
@@ -626,7 +725,7 @@ STATIC BOOLEAN
 OpensMenu (ACTION Action)
 {
   return (Action >= CpuPage && Action <= TreePage) ||
-         (Action >= HardPriorities && Action <= NetPriorities) ||
+         Action == NetPriorities ||
          Action == BootOrder || Action == Network || Action == Override ||
          Action == Logo || Action == CreateEntry || Action == FilePage;
 }
@@ -637,7 +736,8 @@ DrawPage (
   IN SETUP *Setup,
   IN UINTN Tab,
   IN UINTN Row,
-  IN CONST PAGE *Page
+  IN CONST PAGE *Page,
+  IN BOOT_VIEW *Boot
   )
 {
   SETUP_CONSOLE *Console = &Setup->Console;
@@ -661,7 +761,7 @@ DrawPage (
   UINTN Attr;
   UINTN Gap = Console->Columns < 64 ? 0 : (Console->Columns - 48) / 10;
   ACTION Focus = Page->Rows[Row].Action;
-  BOOLEAN Adjustable = (Focus >= Slot1 && Focus <= Slot4) || Focus == FdtMode ||
+  BOOLEAN Adjustable = Focus == PrioritySlot || Focus == FdtMode ||
                        Focus == TableMode || Focus == Timeout || Focus == Compatibility;
   BOOLEAN Legend = Split && Console->Rows >= 24;
   UINTN HelpEnd = Legend ? Console->Rows - 13 : Console->Rows - 4;
@@ -707,16 +807,17 @@ DrawPage (
     DrawWrapped (Console, HelpEnd + 1, HelpCol, Console->Columns - HelpCol - 2, 2,
                  L"Left/Right  Screen\nUp/Down     Item", 0);
     DrawLine (Console, HelpEnd + 3, HelpCol, Console->Columns - HelpCol - 2,
-              EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Adjustable ? L"F5/F6       Change" :
+              EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Focus == PrioritySlot ? L"F5/F6       Move" :
+              Adjustable ? L"F5/F6       Change" :
               (Tab == 2 ? L"Read only" : L"Enter       Select"));
     DrawWrapped (Console, HelpEnd + 4, HelpCol, Console->Columns - HelpCol - 2, 5,
                  L"F1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
   }
-  if (Page != &mPages[Tab] && Tab != 5) {
+  if (Page != &mPages[Tab] && Tab != 5 && Tab != 3) {
     Section (Console, 3, Width, Page->Title);
   }
 
-  if (Page == &mPages[Tab] || Tab == 5) {
+  if (Page == &mPages[Tab] || Tab == 5 || Tab == 3) {
     STATIC CONST CHAR16 *Titles[] = { L"BIOS Information", L"Platform Configuration",
       L"Secure Boot Information", L"Boot Option Priorities", L"Firmware Utilities", L"Save & Exit" };
     Section (Console, 3, Width, Titles[Tab]);
@@ -735,7 +836,13 @@ DrawPage (
   }
   First = Row >= Visible ? Row - Visible + 1 : 0;
   for (Index = First; Index < MIN (Page->Count, First + Visible); Index++) {
-    RowValue (Setup, Page->Rows[Index].Action, Value);
+    if (Page->Rows[Index].Action == PrioritySlot) {
+      LabelWidth = 18;
+      StrCpyS (Value, ARRAY_SIZE (Value), Boot->Values[Index]);
+    } else {
+      LabelWidth = MIN (30, Width / 2 + (Tab == 0 ? 0 : 3));
+      RowValue (Setup, Page->Rows[Index].Action, Value);
+    }
     if (Tab == 0 && Index < ARRAY_SIZE (Main)) {
       StrCpyS (Value, ARRAY_SIZE (Value), Main[Index]);
     }
@@ -755,13 +862,15 @@ DrawPage (
                  Index == 8 ? L"System Date / Time" : L"Storage Information");
       }
     } else if (Tab == 5 || Tab == 3) {
-      if (Index >= 4 && First < 4) { ScreenRow += Spacing; }
-      if (Index >= 7 && First < 7) { ScreenRow += Spacing; }
-      if (Index == 4 && First < 4) {
-        Section (Console, ScreenRow - 1, Width, Tab == 5 ? L"Save Options" : L"Device Priorities");
+      UINTN A = Tab == 5 ? 4 : Boot->Visible;
+      UINTN B = Tab == 5 ? 7 : A + 4;
+      if (Index >= A && First < A) { ScreenRow += Spacing; }
+      if (Index >= B && First < B) { ScreenRow += Spacing; }
+      if (Index == A && First < A) {
+        Section (Console, ScreenRow - 1, Width, Tab == 5 ? L"Save Options" : L"Boot Management");
       }
-      if (Index == 7 && First < 7) {
-        Section (Console, ScreenRow - 1, Width, Tab == 5 ? L"Boot Override" : L"Boot Management");
+      if (Index == B && First < B) {
+        Section (Console, ScreenRow - 1, Width, Tab == 5 ? L"Boot Override" : L"Boot Settings");
       }
     } else if (Visible >= Page->Count + 3 && Page == &mPages[Tab]) {
       ScreenRow++;
@@ -807,6 +916,8 @@ RunSetup (
   CONST PAGE *Page;
   EFI_BOOT_MANAGER_LOAD_OPTION *Targets = NULL;
   UINTN TargetCount = 0;
+  BOOT_VIEW Boot = {0};
+  PAGE BootPage = mPages[3];
   PAGE ExitPage = mPages[5];
   ROW *ExitRows = NULL;
   struct {
@@ -849,6 +960,7 @@ RunSetup (
       UINTN I;
 
       M6Decode (&Policy, Item->Pending, Item->PendingSize);
+      EfiBootManagerConnectAll ();
       Targets = M6Candidates (&Policy, AllGroups, Order->Pending, Order->PendingSize / 2, &TargetCount);
       ExitRows = AllocateZeroPool ((ARRAY_SIZE (mExit) + TargetCount) * sizeof (ROW));
       if (TargetCount > 0) {
@@ -891,9 +1003,33 @@ RunSetup (
     }
     Page = Subpage != NULL ? Subpage : Tab == 5 ? &ExitPage : &mPages[Tab];
     Row = Subpage != NULL ? &Subrow : &Rows[Tab];
-    DrawPage (&Setup, Tab, *Row, Page);
+    if (Tab == 3) {
+      BuildBootPage (&Setup, &Boot, &BootPage);
+      Page = &BootPage;
+      *Row = MIN (*Row, Page->Count - 1);
+    }
+    DrawPage (&Setup, Tab, *Row, Page, &Boot);
     Key = ReadKey (&Setup.Console);
     Action = Page->Rows[*Row].Action;
+    if (Action == PrioritySlot) {
+      if (Key.ScanCode == SCAN_F1 && Boot.Preview[*Row] != MAX_UINTN) {
+        EFI_BOOT_MANAGER_LOAD_OPTION *Option = &Boot.List[Boot.Preview[*Row]];
+        ShowBootDetails (&Setup.Console, Option, Option->FilePath, Option->Description);
+        continue;
+      }
+      if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN || Key.UnicodeChar == L'+' ||
+          Key.UnicodeChar == L'-' || Key.ScanCode == SCAN_F5 || Key.ScanCode == SCAN_F6) {
+        EditPriority (&Setup, &Boot, Row, Key.UnicodeChar == CHAR_CARRIAGE_RETURN ? 0 :
+                      (Key.ScanCode == SCAN_F6 || Key.UnicodeChar == L'+') ? 1 : -1);
+        continue;
+      }
+    }
+    if (Boot.Loaded && (Key.ScanCode == SCAN_LEFT || Key.ScanCode == SCAN_RIGHT ||
+                        Key.ScanCode == SCAN_F9 || Key.UnicodeChar == CHAR_CARRIAGE_RETURN)) {
+      if (Boot.List) { EfiBootManagerFreeLoadOptions (Boot.List, Boot.Count); }
+      Boot.Loaded = FALSE;
+      Boot.List = NULL;
+    }
     if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
       if (Action >= CpuPage && Action <= TreePage) {
         Subpage = &mAdvancedPages[Action - CpuPage];
@@ -964,6 +1100,7 @@ RunSetup (
   }
 
   if (Labels != NULL) { FreePool (Labels); }
+  if (Boot.List) { EfiBootManagerFreeLoadOptions (Boot.List, Boot.Count); }
   if (ExitRows != NULL) {
     FreePool (ExitRows);
   }
