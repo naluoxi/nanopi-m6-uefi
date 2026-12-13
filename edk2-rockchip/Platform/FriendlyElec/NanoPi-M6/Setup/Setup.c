@@ -543,7 +543,7 @@ DrawPage (
   BOOLEAN Split = Console->Columns >= 72;
   UINTN Divider = Console->Columns - MAX (24, Console->Columns / 3) - 1;
   UINTN Width = Split ? Divider - 3 : Console->Columns - 4;
-  UINTN LabelWidth = MIN (27, Width / 2 + 2);
+  UINTN LabelWidth = MIN (30, Width / 2 + (Tab == 0 ? 0 : 3));
   UINTN HelpRow = Split ? 5 : Console->Rows - 7;
   UINTN HelpCol = Split ? Divider + 2 : 2;
   UINTN LastRow = Split ? Console->Rows - 4 : HelpRow - 2;
@@ -573,8 +573,8 @@ DrawPage (
             Legend ? L"" : L"F1 Help  F7 Size  F9 Defaults  F10 Save & Exit");
   Col = 2;
   for (Index = 0; Index < ARRAY_SIZE (mPages); Index++) {
-    Length = StrLen (mPages[Index].Title) + 2;
-    UnicodeSPrint (Label, sizeof (Label), L" %s ", mPages[Index].Title);
+    UnicodeSPrint (Label, sizeof (Label), L" %s ", Console->Columns < 60 && Index == 5 ? L"Exit" : mPages[Index].Title);
+    Length = StrLen (Label);
     DrawLine (Console, 1, Col, Length,
               EFI_TEXT_ATTR (Index == Tab ? EFI_BLACK : EFI_WHITE, Index == Tab ? EFI_LIGHTGRAY : EFI_BLUE),
               Label);
@@ -599,9 +599,13 @@ DrawPage (
     for (X = Divider + 1; X < Console->Columns - 2; X++) {
       Console->Frame[HelpEnd * Console->Columns + X] = (EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY) << 16) | 3;
     }
-    DrawWrapped (Console, HelpEnd + 1, HelpCol, Console->Columns - HelpCol - 2, 8,
-                 Adjustable ? L"Left/Right  Screen\nUp/Down     Item\nF5/F6       Change\nF1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back" :
-                 L"Left/Right  Screen\nUp/Down     Item\nEnter       Select\nF1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
+    DrawWrapped (Console, HelpEnd + 1, HelpCol, Console->Columns - HelpCol - 2, 2,
+                 L"Left/Right  Screen\nUp/Down     Item", 0);
+    DrawLine (Console, HelpEnd + 3, HelpCol, Console->Columns - HelpCol - 2,
+              EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Adjustable ? L"F5/F6       Change" :
+              (Tab == 2 ? L"Read only" : L"Enter       Select"));
+    DrawWrapped (Console, HelpEnd + 4, HelpCol, Console->Columns - HelpCol - 2, 5,
+                 L"F1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
   }
   if (Page != &mPages[Tab]) {
     DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Page->Title);
@@ -627,6 +631,15 @@ DrawPage (
            EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Tab == 2) ?
                           EFI_DARKGRAY : EFI_BLACK, EFI_LIGHTGRAY);
     ScreenRow = 4 + Index - First;
+    if (Visible >= Page->Count + 3 && Page == &mPages[Tab]) {
+      ScreenRow++;
+      if ((Tab == 0 && Index >= 8) || (Tab == 3 && Index >= 4) || (Tab == 5 && Index >= 2)) {
+        ScreenRow++;
+      }
+      if ((Tab == 0 && Index >= 12) || (Tab == 3 && Index >= 7) || (Tab == 5 && Index >= 4)) {
+        ScreenRow++;
+      }
+    }
     if (Value[0] != 0) {
       DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
       if (Value[0] != L'[' && Tab != 2 && Page->Rows[Index].Action != NoAction) {
@@ -643,7 +656,7 @@ DrawPage (
 
   DrawWrapped (Console, HelpRow, HelpCol, Console->Columns - HelpCol - 2,
                Split ? HelpEnd - HelpRow : 3, Page->Rows[Row].Help, 0);
-  if (SettingsChanged (Setup)) {
+  if (!Legend && SettingsChanged (Setup)) {
     DrawLine (Console, Console->Rows - 4, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY),
               L"* Pending changes");
   }
@@ -729,8 +742,7 @@ RunSetup (
         }
         break;
       case SCAN_F1:
-        Message (&Setup.Console, L"Setup Help",
-                 L"Left/Right change pages. Up/Down select items. Enter opens a field. F5/F6 change supported settings. F9 stages defaults. F10 saves and exits.");
+        Message (&Setup.Console, Page->Rows[*Row].Label, Page->Rows[*Row].Help);
         break;
       case SCAN_F5:
       case SCAN_F6:

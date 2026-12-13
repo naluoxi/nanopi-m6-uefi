@@ -1,5 +1,5 @@
 /** @file
-  Simple Text console renderer and keyboard controls.
+  Shared layout, modal dialogs and keyboard controls.
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 
@@ -292,6 +292,9 @@ DialogOpen (SETUP_CONSOLE *C, DIALOG *Box, CONST CHAR16 *Title, UINTN Width, UIN
   }
   Rule (C, Y, X, X + Width - 1, 0, 8);
   Rule (C, Y + Height - 1, X, X + Width - 1, 0, 4);
+  for (I = 1; I < Width; I++) {
+    C->Frame[(Y + Height - 1) * C->Columns + X + I] |= BIT31;
+  }
   DrawLine (C, Y, X + (Width - N) / 2, N, SELECTED, Title);
 }
 
@@ -494,7 +497,8 @@ PickListAt (
   IN CONST CHAR16 *Title,
   IN CONST CHAR16 *Context OPTIONAL,
   IN CONST CHAR16 *CONST *Items,
-  IN UINTN Count
+  IN UINTN Count,
+  IN UINTN *Cursor OPTIONAL
   )
 {
   UINTN Pick;
@@ -511,10 +515,11 @@ PickListAt (
     return MAX_UINTN;
   }
 
-  Pick = 0;
-  First = 0;
+  Pick = Cursor == NULL ? 0 : MIN (*Cursor, Count - 1);
+  First = Pick >= Visible ? Pick - Visible + 1 : 0;
   for (;;) {
-    DrawFrame (Console, Title, Context != NULL ?
+    DrawFrame (Console, Title, Cursor != NULL ?
+               L"Up/Down Select  F1 Details  Enter Open  Esc Back" : Context != NULL ?
                L"Up/Down Select  PgUp/PgDn Page  F1 Name  F2 Path  Enter Open  Esc Back" :
                L"Up/Down Select  PgUp/PgDn Page  F1 Details  Enter Open  Esc Back");
     if (Context != NULL) {
@@ -537,11 +542,14 @@ PickListAt (
       }
 
       if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
+        if (Cursor != NULL) {
+          *Cursor = Pick;
+        }
         return Pick;
       }
 
       MoveSelection (&Pick, &First, Count, Visible, Key.ScanCode);
-    } while (Key.ScanCode != SCAN_F1 && (Context == NULL || Key.ScanCode != SCAN_F2));
+    } while (Key.ScanCode != SCAN_F1 && (Context == NULL || Cursor != NULL || Key.ScanCode != SCAN_F2));
 
     if (Key.ScanCode == SCAN_F2) {
       Message (Console, L"Current location", Context);
@@ -559,5 +567,5 @@ PickList (
   IN UINTN Count
   )
 {
-  return PickListAt (Console, Title, NULL, Items, Count);
+  return PickListAt (Console, Title, NULL, Items, Count, NULL);
 }

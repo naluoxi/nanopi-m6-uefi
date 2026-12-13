@@ -214,7 +214,7 @@ DeviceSelect (
   Pick = Feature == M6_NATIVE_KMS ?
          Choose (&Setup->Console, L"HDMI Handoff", L"Embedded Mainline FDT only. Fixed GOP keeps the firmware video mode.", Display, ARRAY_SIZE (Display), Policy != 0) :
          Feature == M6_EMMC_VISIBLE ?
-         Choose (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. Runtime NV writes unavailable.", Storage, ARRAY_SIZE (Storage), Policy != 0) :
+         Choose (&Setup->Console, L"eMMC Visibility", L"Next FDT boot. Recovery always uses Visible. OS boot edits cannot persist.", Storage, ARRAY_SIZE (Storage), Policy != 0) :
          Choose (&Setup->Console, UsbRole ? L"USB controller role" :
                      (Feature == M6_GPU_DISABLED ? L"GPU in OS FDT" : L"NPU in OS FDT"),
                     L"Applies to the embedded OS FDT on the next restart.",

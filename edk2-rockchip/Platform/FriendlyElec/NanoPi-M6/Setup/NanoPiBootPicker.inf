@@ -1,5 +1,5 @@
 ## @file
-#  NanoPi M6 text-mode firmware setup.
+#  NanoPi M6 graphical firmware setup.
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
 
@@ -57,6 +57,7 @@
   UefiRuntimeServicesTableLib
 
 [Guids]
+  gEfiConsoleOutDeviceGuid
   gEfiDiskInfoNvmeInterfaceGuid
   gM6SettingsGuid
   gM6NetworkBootGuid
@@ -70,6 +71,7 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gEfiSimpleTextOutProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiHiiFontProtocolGuid
   gEfiDiskInfoProtocolGuid

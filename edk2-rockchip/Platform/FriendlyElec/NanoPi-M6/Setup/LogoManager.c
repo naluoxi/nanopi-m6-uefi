@@ -186,6 +186,7 @@ LogoManager (
   LOGO_SELECTION Staged = { 0 };
   EFI_STATUS Status;
   EFI_STATUS Stored;
+  UINTN Cursor = 0;
   UINTN Choice;
   VOID *Data;
   UINTN Size;
@@ -223,7 +224,7 @@ LogoManager (
     UnicodeSPrint (State, sizeof (State), L"Saved: %s  Pending: %s%s",
                    ModeName (Saved), ModeName (SettingNumber (Setup, SettingLogo)),
                    Saved == M6_LOGO_CUSTOM && EFI_ERROR (Stored) ? L"  (built-in fallback)" : L"");
-    Choice = PickListAt (&Setup->Console, L"Logo Manager", State, Items, ARRAY_SIZE (Items));
+    Choice = PickListAt (&Setup->Console, L"Logo Manager", State, Items, ARRAY_SIZE (Items), &Cursor);
     switch (Choice) {
       case 0:
         if ((Saved == M6_LOGO_DEFAULT || EFI_ERROR (Stored)) && !EFI_ERROR (DefaultImage (&Default))) {

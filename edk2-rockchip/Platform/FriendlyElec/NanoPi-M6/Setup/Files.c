@@ -337,7 +337,7 @@ PickFile (
     }
 
     UnicodeSPrint (Context, sizeof (Context), L"%s  %s", Device, Path);
-    Pick = PickListAt (&Setup->Console, Title, Context, Items, Count + Prefix);
+    Pick = PickListAt (&Setup->Console, Title, Context, Items, Count + Prefix, NULL);
     Done = Pick == MAX_UINTN && AtRoot;
     if (!AtRoot && (Pick == 0 || Pick == MAX_UINTN)) {
       Index = StrLen (Path) - 1;

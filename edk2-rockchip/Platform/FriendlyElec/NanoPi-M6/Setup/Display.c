@@ -3,6 +3,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 #include "Setup.h"
+#include <Guid/ConsoleOutDevice.h>
 #include <Protocol/GraphicsOutput.h>
 #include <Protocol/HiiFont.h>
 
@@ -117,8 +118,8 @@ Zoom (SETUP_CONSOLE *Console)
   // Half steps on smaller panels. Prefer exact integer glyphs at 1080p.
   Scale = MIN (D->Width / 320, (D->Height * 2) / (25 * 19));
   Scale = MIN (Scale, 8);
-  if (D->Dx >= 12) {
-    Scale = MAX (2, Scale / 2);
+  if (D->Dx == Scale * 4 && Scale > 2) {
+    Scale = MAX (2, Scale - 1);
   }
   Dx = MAX (2, Scale) * 4;
   Dy = MAX (2, Scale) * 19 / 2;
@@ -191,9 +192,79 @@ Paint (DISPLAY *D, UINTN X, UINTN Y, UINT32 Cell)
         Ink = ((V == D->Dy / 2) && (Ch & (U <= D->Dx / 2 ? 1 : 2))) ||
               ((U == D->Dx / 2) && (Ch & (V <= D->Dy / 2 ? 4 : 8)));
       }
+      // Extend the dialog shadow just below its lower rule.
+      if ((Cell & BIT31) && V > D->Dy / 2) {
+        Line[U] = mPalette[0];
+        continue;
+      }
       Line[U] = mPalette[Ink ? Attr & 15 : (Attr >> 4) & 7];
     }
   }
+}
+
+// Redraw complete changed rows on terminals so ANSI cursor escapes never
+// split a label. Do not route the mirror through the GOP console splitter.
+STATIC VOID
+TextFrame (SETUP_CONSOLE *C, EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *Out)
+{
+  UINTN W;
+  UINTN H;
+  UINTN Row;
+  UINTN X;
+  UINTN Start;
+  UINTN Offset;
+  UINT32 Attr;
+  CHAR16 Ch;
+
+  if (EFI_ERROR (Out->QueryMode (Out, Out->Mode->Mode, &W, &H)) || W < 2) {
+    return;
+  }
+  W = MIN (W, C->Columns) - 1;
+  for (Row = 0; Row < MIN (H, C->Rows); Row++) {
+    Offset = Row * C->Columns;
+    if (CompareMem (C->Frame + Offset, C->Previous + Offset, W * sizeof (UINT32)) == 0) {
+      continue;
+    }
+    for (X = 0; X < W;) {
+      Start = X;
+      Attr = (C->Frame[Offset + X] >> 16) & 0x7f;
+      while (X < W && ((C->Frame[Offset + X] >> 16) & 0x7f) == Attr) {
+        Ch = (CHAR16)C->Frame[Offset + X];
+        C->Line[X - Start] = Ch >= 32 ? Ch : (Ch == 3 ? L'-' : (Ch == 12 ? L'|' : L'+'));
+        X++;
+      }
+      C->Line[X - Start] = 0;
+      Out->SetAttribute (Out, Attr);
+      Out->SetCursorPosition (Out, Start, Row);
+      Out->OutputString (Out, C->Line);
+    }
+  }
+}
+
+STATIC VOID
+Mirror (SETUP_CONSOLE *C)
+{
+  EFI_HANDLE *Handles;
+  UINTN Count;
+  UINTN I;
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+  EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *Out;
+
+  if (EFI_ERROR (gBS->LocateHandleBuffer (ByProtocol, &gEfiConsoleOutDeviceGuid, NULL, &Count, &Handles))) {
+    return;
+  }
+  for (I = 0; I < Count; I++) {
+    Node = DevicePathFromHandle (Handles[I]);
+    for (; Node != NULL && !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+      if (DevicePathType (Node) == MESSAGING_DEVICE_PATH && DevicePathSubType (Node) == MSG_UART_DP) {
+        if (!EFI_ERROR (gBS->HandleProtocol (Handles[I], &gEfiSimpleTextOutProtocolGuid, (VOID **)&Out))) {
+          TextFrame (C, Out);
+        }
+        break;
+      }
+    }
+  }
+  FreePool (Handles);
 }
 
 VOID
@@ -203,7 +274,6 @@ Present (SETUP_CONSOLE *Console)
   UINTN Row;
   UINTN Col;
   UINTN Offset;
-  UINTN Start;
   UINTN X;
   UINTN Y;
   UINTN Left = MAX_UINTN;
@@ -211,27 +281,17 @@ Present (SETUP_CONSOLE *Console)
   UINTN Right = 0;
   UINTN Bottom = 0;
   UINT32 Cell;
-  CHAR16 Ch;
-  EFI_SIMPLE_TEXT_OUTPUT_PROTOCOL *Out = gST->ConOut;
+  EFI_STATUS Status;
 
-  for (Row = 0; Row < Console->Rows; Row++) {
+  if (D == NULL) {
+    TextFrame (Console, gST->ConOut);
+  }
+  for (Row = 0; D != NULL && Row < Console->Rows; Row++) {
     for (Col = 0; Col + 1 < Console->Columns;) {
       Offset = Row * Console->Columns + Col;
       Cell = Console->Frame[Offset];
       if (Cell == Console->Previous[Offset]) {
         Col++;
-        continue;
-      }
-      if (D == NULL) {
-        Start = Col;
-        while (Col + 1 < Console->Columns && (Console->Frame[Offset] >> 16) == (Cell >> 16)) {
-          Ch = (CHAR16)Console->Frame[Offset++];
-          Console->Line[Col++ - Start] = Ch >= 32 ? Ch : (Ch == 3 ? L'-' : (Ch == 12 ? L'|' : L'+'));
-        }
-        Console->Line[Col - Start] = 0;
-        Out->SetAttribute (Out, Cell >> 16);
-        Out->SetCursorPosition (Out, Start, Row);
-        Out->OutputString (Out, Console->Line);
         continue;
       }
       X = D->X + Col++ * D->Dx;
@@ -249,8 +309,16 @@ Present (SETUP_CONSOLE *Console)
       Right = D->Width;
       Bottom = D->Height;
     }
-    D->Gop->Blt (D->Gop, D->Pixels, EfiBltBufferToVideo, Left, Top, Left, Top,
+    Status = D->Gop->Blt (D->Gop, D->Pixels, EfiBltBufferToVideo, Left, Top, Left, Top,
                  Right - Left, Bottom - Top, D->Width * sizeof (PIXEL));
+    if (EFI_ERROR (Status)) {
+      Invalidate (Console);
+      TextFrame (Console, gST->ConOut);
+      return;
+    }
+  }
+  if (D != NULL && Right != 0) {
+    Mirror (Console);
   }
   CopyMem (Console->Previous, Console->Frame, Console->Rows * Console->Columns * sizeof (UINT32));
 }

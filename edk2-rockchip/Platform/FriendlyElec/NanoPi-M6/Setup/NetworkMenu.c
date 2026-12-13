@@ -61,6 +61,7 @@ NetworkMenu (
   IN OUT SETUP *Setup
   )
 {
+  UINTN Cursor = 0;
   SETTING *Item = &Setup->Settings[SettingNetwork];
   M6_NETWORK_POLICY Policy;
   EFI_STATUS Status;
@@ -104,7 +105,7 @@ NetworkMenu (
 
     UINTN Choice = PickListAt (&Setup->Console, L"Network Configuration",
                                L"iPXE and EDK2 use separate preboot stacks. Linux settings are unchanged.",
-                               Items, ARRAY_SIZE (Items));
+                               Items, ARRAY_SIZE (Items), &Cursor);
     if (Choice == MAX_UINTN) {
       return;
     }
