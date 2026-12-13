@@ -1,6 +1,8 @@
 # Next session handoff
 
-Phase 6.7 on `feature/aptio-setup`. Installed RELEASE `b5ad467d`. [Boot policy](phase6/BOOT-PRIORITIES.md). The first option can be a specific loader with a generic hard disk class behind it. No special Windows loader probe. Preserve the test NVMe, production disk remains separate. Board screenshots and timing in private phase6/ and phase6/67/, release and readback under phase6/r11/. No push.
+Phase 6.8 installed RELEASE `57efb986`. Verified direct readback and compact dialogs on the test board. Left Setup at Boot Option #1 without saving edits. Private evidence under phase6/r12/ and phase6/68/. No push.
+
+Historical Phase 6.7 on `feature/aptio-setup`. Installed RELEASE `b5ad467d`. [Boot policy](phase6/BOOT-PRIORITIES.md). The first option can be a specific loader with a generic hard disk class behind it. No special Windows loader probe. Preserve the test NVMe, production disk remains separate. Board screenshots and timing in private phase6/ and phase6/67/, release and readback under phase6/r11/. No push.
 
 Historical Phase 6.6 on `feature/aptio-setup`. Installed RELEASE `a63b9515` and the Desktop root from `57c177b7`. Old Recovery image retained as phase6.orig at the live medium root. Evidence under the private Phase 6 directory in 66/ and r8/. No change to network boot priorities. No publication authorized.
 

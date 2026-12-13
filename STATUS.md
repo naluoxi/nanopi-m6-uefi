@@ -2,6 +2,7 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| Phase 6.8 | Board and HVF tested | [Compact Setup dialogs](phase6/SETUP.md), contextual help and adapter identification. |
 | Phase 6.7 | Board and HVF tested | [Mixed loader and class priorities](phase6/BOOT-PRIORITIES.md), version 1 policy import, offline pin retention and local Setup/F12 watchdog cancellation. Board idle windows 335 s and 330 s. Multi-ESP removal and return tested in HVF. |
 | Phase 6.6 | Board and HVF tested | [Network menu grouping](phase6/SETUP.md) and [Recovery MT7922](recovery/docs/BUILD.md). |
 | Phase 6.1–6.5 | Board and HVF tested | [GOP Setup and F12](phase6/SETUP.md) c1c5c05d. HDMI review, modal dialogs, disk grouping, direct launch and serial fallback in simulation. |

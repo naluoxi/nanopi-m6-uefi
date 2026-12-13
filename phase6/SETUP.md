@@ -64,3 +64,9 @@ RELEASE `a63b9515`, 6,915,584 bytes, SHA-256
 The CT build passed BaseTools and image, FDT, platform and logo checks. Local evidence is under `.local/artifacts/hil/phase6/r8/`. The six original HVF suites passed. For the seventh suite rebuild the fixture from the current test source and run `test_network_groups.py` as above with a fresh output directory. It seeds two synthetic adapters and checks grouping, order, address, cancellation and variable state. It does not initiate network transfers.
 
 PicoKVM hardware checks covered DEL, grouped pages, both one-time network menus on the built-in Ethernet adapter, reset and direct Debian launch. iPXE stayed disabled per saved policy. No full network installation was repeated. The eMMC FIT header and BL33 were independently read back. The Recovery root update is documented in [Recovery build notes](../recovery/docs/BUILD.md).
+
+## 6.8 Compact dialogs
+
+Selectors show the title and choices with one blank row above the list. The network method picker identifies the adapter by MAC in the title. Item Help explains when settings apply. Text editors retain Enter and Esc without a repeated footer. Confirmation prompts, errors and file paths remain visible.
+
+The CT 101 RELEASE from `57efb986` was written from Recovery and verified by direct readback. Board HDMI and HID checks covered the current Boot Option, CPU profile and cap, USB, eMMC, HDMI, network configuration, timeout editor and network override. These checks closed dialogs without saving changes. Run `phase2a/tools/test_compact_dialogs.py` with the same HVF fixture arguments as test_gop.py to verify title spacing and dismissal on the console mirror.
