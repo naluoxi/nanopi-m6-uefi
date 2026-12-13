@@ -114,6 +114,8 @@ EFI_STATUS SettingsDiscard (IN OUT SETUP *Setup);
 EFI_STATUS SettingsDefaults (IN OUT SETUP *Setup);
 
 VOID Priorities (SETUP *Setup, UINTN Group);
+BOOLEAN OneTimeLabel (EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index, CHAR16 *Label, UINTN Size);
+VOID OneTimeBoot (SETUP *Setup, EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index);
 VOID BootNow (SETUP *Setup, EFI_BOOT_MANAGER_LOAD_OPTION *Option);
 VOID BootItems (IN OUT SETUP *Setup, IN PICK_MODE Mode);
 VOID ShowStorage (IN OUT SETUP *Setup);

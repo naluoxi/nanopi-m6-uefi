@@ -611,6 +611,26 @@ RunAction (
   }
 }
 
+STATIC VOID
+Section (SETUP_CONSOLE *Console, UINTN Row, UINTN Width, CONST CHAR16 *Title)
+{
+  UINTN X;
+
+  DrawLine (Console, Row, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Title);
+  for (X = 3 + StrLen (Title); X < Width + 2; X++) {
+    Console->Frame[Row * Console->Columns + X] = (EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY) << 16) | 3;
+  }
+}
+
+STATIC BOOLEAN
+OpensMenu (ACTION Action)
+{
+  return (Action >= CpuPage && Action <= TreePage) ||
+         (Action >= HardPriorities && Action <= NetPriorities) ||
+         Action == BootOrder || Action == Network || Action == Override ||
+         Action == Logo || Action == CreateEntry || Action == FilePage;
+}
+
 STATIC
 VOID
 DrawPage (
@@ -629,6 +649,7 @@ DrawPage (
   UINTN HelpCol = Split ? Divider + 2 : 2;
   UINTN LastRow = Split ? Console->Rows - 4 : HelpRow - 2;
   UINTN Visible = LastRow - 4;
+  UINTN Spacing = 1;
   UINTN Index;
   UINTN Col;
   UINTN First;
@@ -692,20 +713,25 @@ DrawPage (
                  L"F1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
   }
   if (Page != &mPages[Tab] && Tab != 5) {
-    DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Page->Title);
+    Section (Console, 3, Width, Page->Title);
   }
 
   if (Page == &mPages[Tab] || Tab == 5) {
     STATIC CONST CHAR16 *Titles[] = { L"BIOS Information", L"Platform Configuration",
       L"Secure Boot Information", L"Boot Option Priorities", L"Firmware Utilities", L"Save & Exit" };
-    DrawLine (Console, 3, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Titles[Tab]);
+    Section (Console, 3, Width, Titles[Tab]);
   }
   if (Tab == 0) {
     MainValues (Setup, Main);
   }
 
-  if (Tab == 5 && Visible > 2) {
-    Visible -= 2;
+  // Reserve actual rows for headings, never focus them or hide a
+  // selected entry below the viewport on short consoles.
+  if (Tab == 5 || Tab == 3) {
+    Spacing = Visible >= Page->Count + 4 ? 2 : 1;
+    Visible -= MIN (Visible - 1, Spacing * 2);
+  } else if (Tab == 0 && Visible >= Page->Count + 4) {
+    Spacing = Visible >= Page->Count + 8 ? 2 : 1;
   }
   First = Row >= Visible ? Row - Visible + 1 : 0;
   for (Index = First; Index < MIN (Page->Count, First + Visible); Index++) {
@@ -719,26 +745,26 @@ DrawPage (
                           EFI_DARKGRAY : EFI_BLACK, EFI_LIGHTGRAY);
     ScreenRow = 4 + Index - First;
     if (Tab == 0 && Visible >= Page->Count + 4) {
-      if (Index >= 4) { ScreenRow++; }
-      if (Index >= 6) { ScreenRow++; }
-      if (Index >= 8) { ScreenRow++; }
-      if (Index >= 12) { ScreenRow++; }
+      if (Index >= 4) { ScreenRow += Spacing; }
+      if (Index >= 6) { ScreenRow += Spacing; }
+      if (Index >= 8) { ScreenRow += Spacing; }
+      if (Index >= 12) { ScreenRow += Spacing; }
       if (Index == 4 || Index == 6 || Index == 8 || Index == 12) {
-        DrawLine (Console, ScreenRow - 1, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY),
-                  Index == 4 ? L"Processor Information" : Index == 6 ? L"Memory / Platform" :
-                  Index == 8 ? L"System Date / Time" : L"Storage Information");
+        Section (Console, ScreenRow - 1, Width,
+                 Index == 4 ? L"Processor Information" : Index == 6 ? L"Memory / Platform" :
+                 Index == 8 ? L"System Date / Time" : L"Storage Information");
       }
-    } else if (Tab == 5) {
-      if (Index >= 4 && First < 4) { ScreenRow++; }
-      if (Index >= 7 && First < 7) { ScreenRow++; }
-      if (Index == 4 || Index == 7) {
-        DrawLine (Console, ScreenRow - 1, 2, Width, EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY),
-                  Index == 4 ? L"Save Options" : L"Boot Override");
+    } else if (Tab == 5 || Tab == 3) {
+      if (Index >= 4 && First < 4) { ScreenRow += Spacing; }
+      if (Index >= 7 && First < 7) { ScreenRow += Spacing; }
+      if (Index == 4 && First < 4) {
+        Section (Console, ScreenRow - 1, Width, Tab == 5 ? L"Save Options" : L"Device Priorities");
+      }
+      if (Index == 7 && First < 7) {
+        Section (Console, ScreenRow - 1, Width, Tab == 5 ? L"Boot Override" : L"Boot Management");
       }
     } else if (Visible >= Page->Count + 3 && Page == &mPages[Tab]) {
       ScreenRow++;
-      if (Tab == 3 && Index >= 4) { ScreenRow++; }
-      if (Tab == 3 && Index >= 7) { ScreenRow++; }
     }
     if (Value[0] != 0) {
       DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
@@ -749,7 +775,8 @@ DrawPage (
       DrawLine (Console, ScreenRow, 2 + LabelWidth, Width - LabelWidth,
                 Row == Index ? Attr : EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Value);
     } else {
-      UnicodeSPrint (Label, sizeof (Label), L"> %s", Page->Rows[Index].Label);
+      UnicodeSPrint (Label, sizeof (Label), L"%s%s", OpensMenu (Page->Rows[Index].Action) ?
+                     L"> " : Page->Rows[Index].Label[0] == L'>' ? L"" : L"  ", Page->Rows[Index].Label);
       DrawLine (Console, ScreenRow, 2, Width, Attr, Label);
     }
   }
@@ -782,7 +809,10 @@ RunSetup (
   UINTN TargetCount = 0;
   PAGE ExitPage = mPages[5];
   ROW *ExitRows = NULL;
-  CHAR16 (*Labels)[144] = NULL;
+  struct {
+    CHAR16 Label[144];
+    UINTN Target;
+  } *Labels = NULL;
   UINTN Subrow = 0;
   UINTN *Row;
 
@@ -820,20 +850,22 @@ RunSetup (
       }
       if (ExitRows != NULL) {
         CopyMem (ExitRows, mExit, sizeof (mExit));
-        for (I = 0; I < TargetCount; I++) {
-          ROW *Entry = &ExitRows[ARRAY_SIZE (mExit) + I];
-          Entry->Label = Targets[I].Description;
-          if (Labels != NULL) {
-            CHAR16 Device[96];
-            CandidateLabel (Targets[I].FilePath, Device, sizeof (Device));
-            UnicodeSPrint (Labels[I], sizeof (*Labels), L"%s  [%s]", Targets[I].Description, Device);
-            Entry->Label = Labels[I];
-          }
-          Entry->Action = LiveBoot;
-          Entry->Help = L"Boot this entry once. Saved priorities stay unchanged.";
-        }
         ExitPage.Rows = ExitRows;
-        ExitPage.Count = ARRAY_SIZE (mExit) + TargetCount;
+        ExitPage.Count = ARRAY_SIZE (mExit);
+        for (I = 0; Labels != NULL && I < TargetCount; I++) {
+          UINTN Slot = ExitPage.Count - ARRAY_SIZE (mExit);
+          ROW *Entry = &ExitRows[ExitPage.Count];
+
+          if (!OneTimeLabel (Targets, TargetCount, I, Labels[Slot].Label, sizeof (Labels[Slot].Label))) {
+            continue;
+          }
+          Labels[Slot].Target = I;
+          Entry->Label = Labels[Slot].Label;
+          Entry->Action = LiveBoot;
+          Entry->Help = Entry->Label[0] == L'>' ? L"Choose a network method for this boot only." :
+                        L"Boot this entry once. Saved priorities stay unchanged.";
+          ExitPage.Count++;
+        }
       } else if (Targets != NULL) {
         if (Labels != NULL) { FreePool (Labels); Labels = NULL; }
         EfiBootManagerFreeLoadOptions (Targets, TargetCount);
@@ -861,7 +893,7 @@ RunSetup (
         Subpage = &mAdvancedPages[Action - CpuPage];
         Subrow = 0;
       } else if (Action == LiveBoot) {
-        BootNow (&Setup, &Targets[*Row - ARRAY_SIZE (mExit)]);
+        OneTimeBoot (&Setup, Targets, TargetCount, Labels[*Row - ARRAY_SIZE (mExit)].Target);
       } else if (Tab == 0 && Action == NoAction) {
         CHAR16 Values[MAIN_VALUE_COUNT][100];
 

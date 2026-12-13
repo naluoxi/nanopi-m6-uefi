@@ -273,16 +273,181 @@ SamePath (
   return Size == GetDevicePathSize (Second) && CompareMem (First, Second, Size) == 0;
 }
 
+// Network Boot is a view over the ordered load options, never a Boot####.
+// Use the controller path through MAC(), not a localized boot description.
+STATIC
+UINTN
+AdapterPrefix (EFI_DEVICE_PATH_PROTOCOL *Path)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Node;
+
+  for (Node = Path; !IsDevicePathEnd (Node); Node = NextDevicePathNode (Node)) {
+    if (DevicePathType (Node) == MESSAGING_DEVICE_PATH &&
+        DevicePathSubType (Node) == MSG_MAC_ADDR_DP &&
+        DevicePathNodeLength (Node) == sizeof (MAC_ADDR_DEVICE_PATH)) {
+      return (UINT8 *)NextDevicePathNode (Node) - (UINT8 *)Path;
+    }
+  }
+  return 0;
+}
+
+STATIC
+BOOLEAN
+SameAdapter (EFI_DEVICE_PATH_PROTOCOL *A, EFI_DEVICE_PATH_PROTOCOL *B)
+{
+  UINTN Size = AdapterPrefix (A);
+  return B != NULL && Size != 0 && Size == AdapterPrefix (B) && CompareMem (A, B, Size) == 0;
+}
+
+STATIC
+EFI_DEVICE_PATH_PROTOCOL *
+OnlyAdapter (EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count)
+{
+  EFI_DEVICE_PATH_PROTOCOL *First = NULL;
+  UINTN I;
+
+  for (I = 0; I < Count; I++) {
+    if (AdapterPrefix (List[I].FilePath) != 0) {
+      if (First != NULL && !SameAdapter (First, List[I].FilePath)) {
+        return NULL;
+      }
+      First = List[I].FilePath;
+    }
+  }
+  return First;
+}
+
+STATIC
+EFI_DEVICE_PATH_PROTOCOL *
+Adapter (EFI_BOOT_MANAGER_LOAD_OPTION *Item, EFI_DEVICE_PATH_PROTOCOL *Only)
+{
+  if (IsFvAppPath (Item->FilePath, &gM6NetworkBootGuid)) {
+    // The embedded client chooses its own interface. Never bind it to
+    // an arbitrary port when several adapters are available.
+    return Only;
+  }
+  return AdapterPrefix (Item->FilePath) != 0 ? Item->FilePath : NULL;
+}
+
+BOOLEAN
+OneTimeLabel (EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index,
+              CHAR16 *Label, UINTN Size)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Only = OnlyAdapter (List, Count);
+  EFI_DEVICE_PATH_PROTOCOL *Path = Adapter (&List[Index], Only);
+  CHAR16 Device[96];
+  UINTN I;
+
+  if (Path != NULL) {
+    for (I = 0; I < Index; I++) {
+      if (SameAdapter (Path, Adapter (&List[I], Only))) {
+        return FALSE;
+      }
+    }
+    if (Only != NULL) {
+      UnicodeSPrint (Label, Size, L"> Network Boot  [Ethernet]");
+    } else {
+      UnicodeSPrint (Label, Size, L"> Network Boot  [Ethernet, Boot%04x]", List[Index].OptionNumber);
+    }
+  } else if (IsFvAppPath (List[Index].FilePath, &gUefiShellFileGuid)) {
+    UnicodeSPrint (Label, Size, L"UEFI Shell  [Firmware]");
+  } else {
+    CandidateLabel (List[Index].FilePath, Device, sizeof (Device));
+    UnicodeSPrint (Label, Size, L"%s  [%s]", List[Index].Description, Device);
+  }
+  return TRUE;
+}
+
+STATIC
+EFI_STATUS
+RunOption (SETUP *Setup, EFI_BOOT_MANAGER_LOAD_OPTION *Option)
+{
+  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
+  gST->ConOut->ClearScreen (gST->ConOut);
+  EfiBootManagerBoot (Option);
+  Invalidate (&Setup->Console);
+  return Option->Status;
+}
+
+VOID
+OneTimeBoot (SETUP *Setup, EFI_BOOT_MANAGER_LOAD_OPTION *List, UINTN Count, UINTN Index)
+{
+  EFI_DEVICE_PATH_PROTOCOL *Only = OnlyAdapter (List, Count);
+  EFI_DEVICE_PATH_PROTOCOL *Path = Adapter (&List[Index], Only);
+  EFI_BOOT_MANAGER_LOAD_OPTION **Options;
+  CONST CHAR16 **Names;
+  CHAR16 (*Methods)[64];
+  UINTN Used = 0;
+  UINTN I;
+  UINTN Choice;
+  EFI_STATUS Status = EFI_NOT_FOUND;
+  MAC_ADDR_DEVICE_PATH *Mac;
+  UINT8 *Address;
+  CHAR16 Hint[128];
+
+  if (Path == NULL) {
+    BootNow (Setup, &List[Index]);
+    return;
+  }
+  Options = AllocatePool (Count * sizeof (*Options));
+  Names = AllocatePool ((Count + 1) * sizeof (*Names));
+  Methods = AllocatePool (Count * sizeof (*Methods));
+  if (Options == NULL || Names == NULL || Methods == NULL) {
+    StatusMessage (&Setup->Console, L"Network Boot", EFI_OUT_OF_RESOURCES);
+    goto Done;
+  }
+  Names[0] = L"Auto (network priority order)";
+  for (I = 0; I < Count; I++) {
+    if (SameAdapter (Path, Adapter (&List[I], Only))) {
+      CONST CHAR16 *Name = List[I].Description;
+      CONST CHAR16 *Suffix = StrStr (Name, L" (MAC:");
+      UINTN Length = StrLen (Name);
+
+      // Compact EDK2's standard suffix only. Keep custom names and
+      // URI-specific suffixes intact, and never edit the load option.
+      if (IsFvAppPath (List[I].FilePath, &gM6NetworkBootGuid)) {
+        Name = L"iPXE";
+      } else if (Suffix != NULL && Suffix > Name && StrnCmp (Name, L"UEFI ", 5) == 0 &&
+                 Name[Length - 1] == L')' && StrLen (Suffix) == 19 &&
+                 (UINTN)(Suffix - Name) < ARRAY_SIZE (Methods[Used])) {
+        StrnCpyS (Methods[Used], ARRAY_SIZE (Methods[Used]), Name, Suffix - Name);
+        Name = Methods[Used];
+      }
+      Options[Used++] = &List[I];
+      Names[Used] = Name;
+    }
+  }
+  Mac = (MAC_ADDR_DEVICE_PATH *)((UINT8 *)Path + AdapterPrefix (Path) - sizeof (*Mac));
+  Address = Mac->MacAddress.Addr;
+  UnicodeSPrint (Hint, sizeof (Hint), L"MAC %02x:%02x:%02x:%02x:%02x:%02x\nSelect a method for this boot only.",
+                 Address[0], Address[1], Address[2], Address[3], Address[4], Address[5]);
+  Choice = Choose (&Setup->Console, L"Network Boot", Hint, Names, Used + 1, 0);
+  if (Choice == 0) {
+    for (I = 0; I < Used; I++) {
+      Status = RunOption (Setup, Options[I]);
+      if (!EFI_ERROR (Status) || Status == EFI_ABORTED || Status == EFI_SECURITY_VIOLATION) {
+        break;
+      }
+    }
+    if (EFI_ERROR (Status) && Status != EFI_ABORTED) {
+      StatusMessage (&Setup->Console, L"Network Boot", Status);
+    }
+  } else if (Choice <= Used) {
+    BootNow (Setup, Options[Choice - 1]);
+  }
+Done:
+  if (Options != NULL) { FreePool (Options); }
+  if (Names != NULL) { FreePool (Names); }
+  if (Methods != NULL) { FreePool (Methods); }
+}
+
 VOID
 BootNow (
   IN OUT SETUP *Setup,
   IN OUT EFI_BOOT_MANAGER_LOAD_OPTION *Option
   )
 {
-  gST->ConOut->SetAttribute (gST->ConOut, EFI_TEXT_ATTR (EFI_LIGHTGRAY, EFI_BLACK));
-  gST->ConOut->ClearScreen (gST->ConOut);
-  EfiBootManagerBoot (Option);
-  Invalidate (&Setup->Console);
+  RunOption (Setup, Option);
   if (EFI_ERROR (Option->Status)) {
     StatusMessage (&Setup->Console, L"EFI program returned", Option->Status);
   }
@@ -602,7 +767,7 @@ BootItems (
   CONST UINTN ShellItem = MAX_UINTN - 1;
   CONST UINTN RecoveryItem = MAX_UINTN - 2;
   EFI_DEVICE_PATH_PROTOCOL *RecoveryPath = NULL;
-  CHAR16 (*Labels)[96];
+  CHAR16 (*Labels)[144];
   UINTN Follow = MAX_UINTN;
   CHAR16 Line[140];
   EFI_INPUT_KEY Key;
@@ -683,10 +848,13 @@ BootItems (
 
       if (Mode == PickManage || (!Protected (Option) &&
           (Mode != PickDirect || (Option->Attributes & LOAD_OPTION_ACTIVE) != 0))) {
+        if (Mode == PickDirect && !OneTimeLabel (Options, Count, Index, Labels[Index], sizeof (*Labels))) {
+          continue;
+        }
         Mapping[Used++] = Index;
         if (Mode != PickDirect && MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved)) {
           UnicodeSPrint (Labels[Index], sizeof (*Labels), L"Missing disk %08x", M6Identity (Option->FilePath));
-        } else {
+        } else if (Mode != PickDirect) {
           CandidateLabel (Option->FilePath, Labels[Index], sizeof (*Labels));
         }
         if (Mode == PickDirect && IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
@@ -741,11 +909,7 @@ BootItems (
         } else if (Index < Used) {
           Option = &Options[Mapping[Index]];
           if (Mode == PickDirect) {
-            if (IsFvAppPath (Option->FilePath, &gUefiShellFileGuid)) {
-              StrCpyS (Line, ARRAY_SIZE (Line), L"UEFI Shell  [Firmware]");
-            } else {
-              UnicodeSPrint (Line, sizeof (Line), L"%s  [%s]", Option->Description, Labels[Mapping[Index]]);
-            }
+            UnicodeSPrint (Line, sizeof (Line), L"%s", Labels[Mapping[Index]]);
           } else {
             Offline = MissingPartition (Option->FilePath, Handles, HandleCount, &Resolved);
             UnicodeSPrint (Line, sizeof (Line), L"Boot%04x [%s] %s  -  %s",
@@ -798,7 +962,7 @@ BootItems (
           ManageOption (Setup, Option);
           Refresh = TRUE;
         } else if (Option != NULL) {
-          BootNow (Setup, Option);
+          OneTimeBoot (Setup, Options, Count, Mapping[Selected]);
           Refresh = TRUE;
         } else if (Mapping[Selected] == ShellItem) {
           BootPath (Setup, ShellPath, L"UEFI Shell", FALSE);
