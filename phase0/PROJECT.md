@@ -10,6 +10,7 @@
 
 ## 固件边界
 
+- [启动优先级设计决策](../phase6/BOOT-PRIORITIES.md)已确认，待实现。Boot 主页面同时选择具体 EFI 入口和通用设备类别。离线项在普通菜单隐藏，保留原记录和偏好。
 - 标准启动保留 `/EFI/BOOT/BOOTAA64.EFI`、GPT/FAT ESP、NVMe/eMMC/TF/USB 和网络路径。分别验收 GRUB、systemd-boot、EFI Stub、UKI、BootOrder、BootNext、efibootmgr、efivarfs、`systemctl reboot --firmware-setup`。加入 EFI 文件浏览、Shell 和 iPXE。
 - 设备树以 Linus 板级 DTS 和标准 bindings 为基线，以 FriendlyElec BSP、原理图和运行 FDT 核对硬件事实。覆盖 OPP、时钟、电源域、PMIC、供电、GPIO、Pinmux、PCIe、NVMe、USB、MMC、网口、Wi-Fi、BT、GPU、NPU、VPU、HDMI、音频、RTC 与温控。分别建模固件期设置、传递给 OS 的 DT 参数、发行版驱动策略。
 - 蓝天风格的原创建议界面采用标准 UEFI 文本协议。Main 查看硬件、日期与时间，Advanced 配置 CPU、USB、PCIe 和设备树，Security 管理设置密码及 Secure Boot，Boot 管理启动项与超时，Tools 提供 Logo、Shell、更新与诊断，Exit 保存、放弃、恢复默认。所有菜单选项关联有实际效果的设置。DEL Setup、F12 一次性启动、F11 Recovery、ESC 取消 Logo 并查看日志、F9 恢复默认、F10 保存退出。

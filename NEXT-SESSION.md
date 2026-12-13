@@ -1,5 +1,7 @@
 # Next session handoff
 
+Next design decision — [single-page mixed boot priorities](phase6/BOOT-PRIORITIES.md). Confirmed, pending implementation. Keep concrete EFI targets and generic device classes in the same selector. Hide offline targets from ordinary menus, retain their records and restore their priority when reconnected. This checkpoint is documentation only.
+
 Phase 6.6 on `feature/aptio-setup`. Installed RELEASE `a63b9515` and the Desktop root from `57c177b7`. Old Recovery image retained as phase6.orig at the live medium root. Evidence under the private Phase 6 directory in 66/ and r8/. No change to network boot priorities. No publication authorized.
 
 Historical Phase 6 on `feature/aptio-setup`. Installed RELEASE `c1c5c05d` and checked direct readback. [Setup notes](phase6/SETUP.md). The test NVMe now runs Debian. F12 direct launch reached GRUB and Linux Boot0015, SSH active, CNC fitted. Review the private HDMI album at `.local/artifacts/hil/phase6/Setup-Phase6.pdf`. Keep the production disk separate. No push.

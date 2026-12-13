@@ -1,5 +1,7 @@
 # NanoPi Setup and Boot Picker
 
+Follow-up design — [single-page mixed boot priorities](BOOT-PRIORITIES.md). Confirmed for future work. The sections below describe the shipped implementation.
+
 The two AArch64 EFI applications share a renderer and the existing Setup settings model. The design follows classic PC setup conventions. No vendor artwork, binary UI library or external font is required.
 
 ## 6.1 Display
