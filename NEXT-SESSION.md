@@ -2,6 +2,8 @@
 
 Start from main and [milestone/phase6](phase6/MILESTONE.md). Inspect the current Git state and identify the installed disk before any new hardware session. Old feature branch names and build IDs below describe past tests.
 
+Next planned work is [Phase 6.9](phase0/PROJECT.md#69-先复用现有-grub). Review the eMMC and ISO paths in [make-media.sh](recovery/build/make-media.sh) before designing the menu. Preserve unattended console boot and SSH. Extra menu entries remain candidates. Upstream synchronization is deferred.
+
 The last recorded board run used RELEASE 57efb986, verified by direct readback. Setup was left on Boot Option #1 with no edits saved. The spare NVMe was installed and the production drive was separate. Recheck live state before assuming either is still true. Keep eMMC GPT, variables, logo slots and Recovery intact.
 
 Review the [mixed priority policy](phase6/BOOT-PRIORITIES.md) before changing boot preferences. Runtime registration is session-only. Public HTTPS trust, battery-backed timekeeping and native KMS compatibility remain separate issues. Runtime MMC remains frozen. No board action is scheduled by this handoff.

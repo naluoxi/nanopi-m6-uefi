@@ -1,5 +1,7 @@
 # Development status
 
+**Accepted through Phase 6.8.** The [planned roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) starts with the Recovery GRUB menu (6.9), followed by ARM virtualization (6.10), hardware monitoring (6.11) and Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
+
 | Stage | Status | Scope |
 | --- | --- | --- |
 | Phase 6.8 | Board and HVF tested | [Compact Setup dialogs](phase6/SETUP.md), contextual help and adapter identification. |
