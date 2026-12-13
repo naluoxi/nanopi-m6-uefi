@@ -123,7 +123,6 @@ M6DescribeDisplay (
   };
   EFI_GRAPHICS_OUTPUT_MODE_INFORMATION  *Info;
   int                                   Nodes[3];
-  int                                   Mmu;
   int                                   Chosen;
   int                                   Fb;
   int                                   Length;
@@ -186,31 +185,8 @@ M6DescribeDisplay (
     Domains[2 * Index + 1] = Data[1];
   }
 
-  // VOP2 is already fetching physical addresses. A deferred DRM probe
-  // can enable translation before a replacement scanout has been mapped.
-  // Keep only this VOP on the direct DMA path supported by Rockchip DRM.
-  // Validate the dedicated zero-cell provider before touching the link.
-  Mmu = fdt_path_offset (Tree, "/iommu@fdd97e00");
-  if ((Mmu < 0) ||
-      fdt_node_check_compatible (Tree, Nodes[Vop], "rockchip,rk3588-vop") ||
-      fdt_node_check_compatible (Tree, Mmu, "rockchip,rk3588-iommu")) {
+  if (fdt_node_check_compatible (Tree, Nodes[Vop], "rockchip,rk3588-vop")) {
     return -FDT_ERR_BADVALUE;
-  }
-
-  Data = fdt_getprop (Tree, Mmu, "#iommu-cells", &Length);
-  if ((Data == NULL) || (Length != sizeof (*Data)) || (*Data != 0)) {
-    return -FDT_ERR_BADVALUE;
-  }
-
-  Data = fdt_getprop (Tree, Nodes[Vop], "iommus", &Length);
-  if ((Data == NULL) || (Length != sizeof (*Data)) ||
-      (fdt_node_offset_by_phandle (Tree, fdt32_to_cpu (*Data)) != Mmu)) {
-    return -FDT_ERR_BADVALUE;
-  }
-
-  Result = fdt_nop_property (Tree, Nodes[Vop], "iommus");
-  if (Result != 0) {
-    return Result;
   }
 
   Result = LinkScanoutDomains (Source, Tree, Domains);
@@ -218,9 +194,10 @@ M6DescribeDisplay (
     return Result;
   }
 
-  // A kernel with VOP2 but no HDMI-QP can evict simplefb before
-  // discovering it has no connectors. Keep the display master unbound
-  // only on explicit request and only on this validated GOP copy.
+  // In fixed mode the firmware owns scanout. Avoid both an early
+  // translation switch during deferred VOP probe and an incomplete
+  // DRM master evicting simplefb. Native mode keeps the complete graph,
+  // including the VOP IOMMU attachment. No changes to other masters.
   if (FixedFb) {
     int Master = fdt_path_offset (Tree, "/display-subsystem");
 
@@ -230,6 +207,12 @@ M6DescribeDisplay (
     }
 
     Result = fdt_setprop_string (Tree, Master, "status", "disabled");
+    if (Result != 0) {
+      return Result;
+    }
+
+    Result = fdt_setprop_string (Tree, fdt_path_offset (Tree, "/vop@fdd90000"),
+                               "status", "disabled");
     if (Result != 0) {
       return Result;
     }

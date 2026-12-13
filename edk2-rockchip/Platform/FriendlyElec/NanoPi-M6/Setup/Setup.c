@@ -90,7 +90,7 @@ STATIC CONST ROW mOnboard[] = {
   { L"GPU in OS FDT", GpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
   { L"eMMC Visibility", EmmcPolicy, L"Next boot. Recovery always sees eMMC. Visible and Recovery block runtime NV writes. Hidden also blocks writes until safe storage is available." },
   { L"NPU in OS FDT", NpuPolicy, L"Disable Linux probing, or keep the selected tree's default. Applies on next restart." },
-  { L"HDMI Handoff", DisplayPolicy, L"Mainline FDT, next boot. Use Fixed GOP for kernels without HDMI-QP. Fixed resolution, no native KMS. Recovery is independent." },
+  { L"HDMI Handoff", DisplayPolicy, L"Mainline FDT, next boot. Fixed GOP keeps one mode. Choose Native for KMS with HDMI-QP drivers. Recovery is independent." },
 };
 
 STATIC CONST ROW mPcie[] = {
@@ -224,7 +224,7 @@ RowValue (
       FormatDeviceSetting (Setup, M6_USB_HOST | M6_USB_OTG, Value);
       break;
     case DisplayPolicy:
-      FormatDeviceSetting (Setup, M6_FIXED_FB, Value);
+      FormatDeviceSetting (Setup, M6_NATIVE_KMS, Value);
       break;
     case EmmcPolicy:
       FormatDeviceSetting (Setup, M6_EMMC_VISIBLE, Value);
@@ -385,7 +385,7 @@ RunAction (
       DeviceSelect (Setup, M6_USB_HOST | M6_USB_OTG);
       break;
     case DisplayPolicy:
-      DeviceSelect (Setup, M6_FIXED_FB);
+      DeviceSelect (Setup, M6_NATIVE_KMS);
       break;
     case EmmcPolicy:
       DeviceSelect (Setup, M6_EMMC_VISIBLE);

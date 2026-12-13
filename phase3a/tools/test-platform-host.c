@@ -175,7 +175,7 @@ static EFI_STATUS FdtOpenIntoAlloc(void **source, void **copy, UINTN size)
   return 0;
 }
 
-static BOOLEAN mEmmcVisible;
+static BOOLEAN mEmmcVisible, mNativeKms;
 /* FDT_TRANSACTION */
 
 static void test_publish_policy(const char *path)
@@ -191,8 +191,9 @@ static void test_publish_policy(const char *path)
   assert(fdt_del_node(fdt, fdt_path_offset(fdt, "/npu@fdac0000")) == 0);
   ApplyM6DevicePolicy(&fdt);
   assert(fdt == original && strcmp(prop(fdt, "/gpu@fb000000", "status"), "okay") == 0);
-  device_policy = M6_GPU_DISABLED;
+  device_policy = M6_GPU_DISABLED | M6_NATIVE_KMS;
   ApplyM6DevicePolicy(&fdt);
+  assert(mNativeKms && !mEmmcVisible);
   assert(strcmp(prop(fdt, "/gpu@fb000000", "status"), "disabled") == 0);
   free(fdt);
 }

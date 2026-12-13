@@ -55,9 +55,6 @@ int main(int argc, char **argv) {
   m.FrameBufferSize++;
   int vop=fdt_path_offset(tree,"/vop@fdd90000");
   assert(vop>0 && fdt_getprop(orig,vop,"iommus",NULL));
-  assert(!fdt_setprop_u32(tree,vop,"iommus",0));
-  assert(M6DescribeDisplay(orig,tree,&m,0)<0);
-  memcpy(tree,orig,sizeof(tree));
   assert(!M6DescribeDisplay(orig,tree,&m,0));
   int dev=-1;
   while ((dev=fdt_next_node(orig,dev,NULL))>=0) {
@@ -69,8 +66,7 @@ int main(int argc, char **argv) {
     int dst=fdt_path_offset(tree,path);
     assert(dst>=0);
     const void *prop=fdt_getprop(tree,dst,"iommus",&after);
-    if (dev==vop) assert(!prop && after==-FDT_ERR_NOTFOUND);
-    else assert(prop && size==after && !memcmp(iom,prop,size));
+    assert(prop && size==after && !memcmp(iom,prop,size));
   }
   assert(M6DescribeDisplay(orig,tree,&m,0)<0);
   int n=fdt_path_offset(tree,"/chosen/framebuffer@ed000000"),len;
@@ -98,8 +94,14 @@ int main(int argc, char **argv) {
   int master=fdt_path_offset(tree,"/display-subsystem");
   const char *status=fdt_getprop(tree,master,"status",NULL);
   assert(master>0 && (!status || !strcmp(status,"okay")));
+  int producer=fdt_path_offset(tree,"/vop@fdd90000");
+  status=fdt_getprop(tree,producer,"status",NULL);
+  assert(producer>0 && (!status || !strcmp(status,"okay")));
   memcpy(tree,orig,sizeof(tree));
   assert(!M6DescribeDisplay(orig,tree,&m,1));
+  producer=fdt_path_offset(tree,"/vop@fdd90000");
+  assert(!strcmp(fdt_getprop(tree,producer,"status",NULL),"disabled"));
+  assert(fdt_getprop(tree,producer,"iommus",NULL));
   master=fdt_path_offset(tree,"/display-subsystem");
   assert(master>0 && !strcmp(fdt_getprop(tree,master,"status",NULL),"disabled"));
   assert(fdt_path_offset(tree,"/chosen/framebuffer@ed000000")>0);
