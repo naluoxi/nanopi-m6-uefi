@@ -1,6 +1,6 @@
 # Next session handoff
 
-HIL.5.5 paused. Branch `fix/display-handoff`, installed candidate `999a0a9a`. Power off, virtual media detached, test NVMe left blank. Resume with UART and PicoKVM correlation. See [board results](hil/DISPLAY-HANDOFF.md) and private `.local/artifacts/hil/phase5.5-display-handoff/REPORT.md`. Ubuntu reserved for owner testing.
+HIL.5.5 local branch `fix/display-handoff`. Installed RELEASE `0a8978b6`, verified by direct readback. See [HDMI findings](hil/DISPLAY-HANDOFF.md) and private `.local/artifacts/hil/phase5.5-display-handoff/uart/mechanism.md`. Stock virtual optical regression passed. Physical Debian 13.8 USB passed three cold boots on this build with HID input. Ubuntu Server 26.04.1 physical USB reached Subiquity with native DRM and HID. No installation, keep Hynix blank. Confirm media and current power before starting. Virtual ISO detached, socket off, iPXE back to disabled.
 
 Previous checkpoint branch was `feature/runtime-boot-compat`. Installed RELEASE `bc382d90`. [Phase 5.4](phase5/README.md) is enabled, with strict mode available. Runtime MMC remains frozen. Both stock installers reached first boot. The test NVMe partition table was then cleared from F11 for the owner's manual installation. Board off, virtual media detached, production disk absent. Check current state before any further work. No publication authorized. Private evidence in `.local/artifacts/hil/phase5.4-runtime-compat/NOTES.md`. Keep the [pinned gitlinks](phase0/submodules.lock).
 
