@@ -16,7 +16,7 @@ import time
 
 
 class Qemu:
-    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None, network=None, tls_ca=None, network_test=False, recovery_disk=None, memory=512):
+    def __init__(self, output, apps, qemu, firmware, *, serial_input=False, logo_disk=None, logo_assets=None, network=None, tls_ca=None, network_test=False, network_groups=False, recovery_disk=None, memory=512):
         self.output = output.resolve()
         self.output.mkdir(parents=True, exist_ok=True)
         self.apps = apps.resolve()
@@ -27,6 +27,7 @@ class Qemu:
         self.logo_assets = logo_assets
         self.network = network
         self.tls_ca = tls_ca
+        self.network_groups = network_groups
         self.network_test = network_test
         self.recovery_disk = recovery_disk
         self.memory = memory
@@ -55,6 +56,8 @@ class Qemu:
             shutil.copy2(self.apps / "LogoDxe.efi", esp / "LOGODXE.EFI")
             for asset in self.logo_assets.iterdir():
                 shutil.copy2(asset, esp / asset.name)
+        if self.network_groups:
+            (esp / "NETGROUP").touch()
         if self.network_test:
             (esp / "NETTEST").touch()
         if self.tls_ca is not None:

@@ -1,6 +1,8 @@
 # Next session handoff
 
-Phase 6 on `feature/aptio-setup`. Installed RELEASE `c1c5c05d` and checked direct readback. [Setup notes](phase6/SETUP.md). The test NVMe now runs Debian. F12 direct launch reached GRUB and Linux Boot0015, SSH active, CNC fitted. Review the private HDMI album at `.local/artifacts/hil/phase6/Setup-Phase6.pdf`. Keep the production disk separate. No push.
+Phase 6.6 on `feature/aptio-setup`. Installed RELEASE `a63b9515` and the Desktop root from `57c177b7`. Old Recovery image retained as phase6.orig at the live medium root. Evidence under the private Phase 6 directory in 66/ and r8/. No change to network boot priorities. No publication authorized.
+
+Historical Phase 6 on `feature/aptio-setup`. Installed RELEASE `c1c5c05d` and checked direct readback. [Setup notes](phase6/SETUP.md). The test NVMe now runs Debian. F12 direct launch reached GRUB and Linux Boot0015, SSH active, CNC fitted. Review the private HDMI album at `.local/artifacts/hil/phase6/Setup-Phase6.pdf`. Keep the production disk separate. No push.
 
 Historical HIL.5.5 branch `fix/display-handoff`. Installed RELEASE `c93ae19c`, verified by direct readback. [HDMI evidence](hil/DISPLAY-HANDOFF.md) and private `.local/artifacts/hil/phase5.5-display-handoff/uart/graphical/RUN.md`. Owner will install manually. Keep Fixed GOP for Debian 13.8 through installation and first desktop boot. For a complete HDMI-QP kernel, select Advanced → Onboard Devices → HDMI Handoff → Native, save and reset. Final state at closeout: NVMe scratch disk discarded and rechecked blank, physical Debian USB connected, KVM virtual media detached, iPXE restored disabled, outlet off, no CNC cooling. Confirm physical state before further work. No publication authorized.
 

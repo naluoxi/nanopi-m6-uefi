@@ -310,6 +310,76 @@ Seed (
   return Status;
 }
 
+// Synthetic Boot#### records only. No DHCP traffic or real adapter required.
+STATIC
+EFI_STATUS
+SeedNetworkGroups (VOID)
+{
+  EFI_SIMPLE_FILE_SYSTEM_PROTOCOL *Fs;
+  EFI_FILE_PROTOCOL *Root;
+  EFI_FILE_PROTOCOL *File;
+  EFI_BOOT_MANAGER_LOAD_OPTION Option;
+  MAC_ADDR_DEVICE_PATH Mac;
+  IPv4_DEVICE_PATH Ip;
+  EFI_DEVICE_PATH_PROTOCOL *Prefix;
+  EFI_DEVICE_PATH_PROTOCOL *Path;
+  UINTN I;
+  EFI_STATUS Status;
+
+  Status = gBS->HandleProtocol (mDevice, &gEfiSimpleFileSystemProtocolGuid, (VOID **)&Fs);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = Fs->OpenVolume (Fs, &Root);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = Root->Open (Root, &File, L"\\NETGROUP", EFI_FILE_MODE_READ, 0);
+  Root->Close (Root);
+  if (EFI_ERROR (Status)) {
+    return Status == EFI_NOT_FOUND ? EFI_SUCCESS : Status;
+  }
+  File->Close (File);
+  ZeroMem (&Mac, sizeof (Mac));
+  Mac.Header.Type = MESSAGING_DEVICE_PATH;
+  Mac.Header.SubType = MSG_MAC_ADDR_DP;
+  SetDevicePathNodeLength (&Mac.Header, sizeof (Mac));
+  Mac.IfType = 1;
+  Mac.MacAddress.Addr[0] = 2;
+  ZeroMem (&Ip, sizeof (Ip));
+  Ip.Header.Type = MESSAGING_DEVICE_PATH;
+  Ip.Header.SubType = MSG_IPv4_DP;
+  SetDevicePathNodeLength (&Ip.Header, sizeof (Ip));
+  for (I = 0; I < 4; I++) {
+    Mac.MacAddress.Addr[5] = (UINT8)(1 + I % 2);
+    Ip.RemotePort = I < 2 ? 69 : 80;
+    Prefix = AppendDevicePathNode (NULL, &Mac.Header);
+    if (Prefix == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+    Path = AppendDevicePathNode (Prefix, &Ip.Header);
+    FreePool (Prefix);
+    if (Path == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+    Status = EfiBootManagerInitializeLoadOption (&Option, LoadOptionNumberUnassigned, LoadOptionTypeBoot,
+                                                LOAD_OPTION_ACTIVE,
+                                                I == 0 ? L"UEFI PXEv4 (MAC:020000000001)" :
+                                                I == 1 ? L"UEFI PXEv4 (MAC:020000000002)" : L"Custom method",
+                                                Path, NULL, 0);
+    FreePool (Path);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+    Status = EfiBootManagerAddLoadOptionVariable (&Option, MAX_UINTN);
+    EfiBootManagerFreeLoadOption (&Option);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+  }
+  return EFI_SUCCESS;
+}
+
 STATIC
 VOID
 PrepareNetworkFixture (VOID)
@@ -573,6 +643,10 @@ FixtureEntry (
       return Status;
     }
 
+    Status = SeedNetworkGroups ();
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
     Seeded = 1;
     gRT->SetVariable (L"Phase2AFixture", &mFixture, EFI_VARIABLE_NON_VOLATILE |
                       EFI_VARIABLE_BOOTSERVICE_ACCESS, sizeof (Seeded), &Seeded);

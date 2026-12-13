@@ -47,3 +47,11 @@ The [accepted Phase 4A package versions](../packages/phase4a/README.md) record w
 Each invocation prints its `runs/<profile>.*` directory. The directory contains the kernel, initramfs, SquashFS, ISO, compressed ESP and live partitions, the QEMU GPT fixture, an iPXE script, package manifests, `SHA256SUMS`, build timings and logs. The GPT fixture is for emulation. Use the matching ESP and live partition artifacts for the separately authorized [eMMC deployment](DEPLOY.md).
 
 macOS transfers the files from the clean Git commit. The entry point requires committed Recovery inputs so the recorded commit and the selected build inputs agree. Keep output under an ignored directory or outside the checkout.
+
+## MediaTek wireless firmware
+
+Both profiles include Debian's firmware-mediatek from trixie non-free-firmware. Check package redistribution terms before distributing images. Existing rolling caches gain this component during the next root build. The builder checks the Bluetooth RAM code, Wi-Fi patch and WM firmware for MT7922. Snapshot dates must also provide these files. The Phase 4A manifests remain historical.
+
+The 6.6 Desktop run used the ARM64 HVF builder and the previously verified Desktop cache. The package diff was firmware-mediatek 20250410-2 alone. The kernel was byte-identical. Only the live SquashFS file was replaced on the board after direct readback, preserving the old inode outside the live image search directory and retaining the local SSH layer. Keep live boot files and kernel modules paired for any future kernel change.
+
+Hardware checks after F11 and Tools launches showed Bluetooth setup completion and a managed Wi-Fi interface without repeated USB resets. The wired SSH path remained operational. No wireless pairing or association was tested. A separate Bluetooth capability warning and missing Mali firmware are outside this change.

@@ -50,3 +50,15 @@ done
 - Board checks used HDMI capture and USB HID with the CNC enclosure fitted. The final image was installed from Recovery by replacing the FIT header and BL33 only. Direct readback matched. Within the sampled first 18 MiB and last MiB, bytes outside the patch were unchanged. F11 was used on the preceding iteration to enter Recovery. DEL, F7, all six pages, grouped priorities, F3, F9 staging, F10 review and discard, Shell ver/exit, Reset and F12 direct Debian boot were exercised on the final image. No physical serial test or network OS install was run in this pass.
 - Real hardware exposed multiple SNP handles for a single controller. The status dialog now lists each distinct protocol pointer once. BootNext also filters disconnected partitions. F3 restores the extended list. The Setup build field retains git describe, while the footer shows the revision.
 - Local evidence in `.local/artifacts/hil/phase6/` includes the final HDMI album, test captures, logs and readback. The visual review checks screen contents. No panel-level latency or flicker measurement is claimed.
+
+## 6.6 Section headings and one-time network boot
+
+The headings on Main, Boot and Save & Exit use blue text and a rule with additional space on taller screens. Only navigation entries have a chevron. Saved BootOrder, BootNext and Network Boot Priorities retain the individual EFI options.
+
+F12 and Boot Override share a temporary view. The adapter identity is the binary device path through the MAC node. A single Ethernet adapter gets one Network Boot row. The method dialog shows the MAC once and includes the enabled native methods in priority order. The firmware-volume iPXE client joins the group when enabled and there is one unambiguous adapter. With multiple adapters it remains separate because it controls interface selection. An explicit method runs its original load option. Auto tries the group's options in order and stops on success, cancellation or security violation. Cancel leaves the setup policy intact.
+
+RELEASE `a63b9515`, 6,915,584 bytes, SHA-256
+`f8a09779c5e8cf86f841d180886f1dbf4af78b695bff5126ddd991d44d3143e4`.
+The CT build passed BaseTools and image, FDT, platform and logo checks. Local evidence is under `.local/artifacts/hil/phase6/r8/`. The six original HVF suites passed. For the seventh suite rebuild the fixture from the current test source and run `test_network_groups.py` as above with a fresh output directory. It seeds two synthetic adapters and checks grouping, order, address, cancellation and variable state. It does not initiate network transfers.
+
+PicoKVM hardware checks covered DEL, grouped pages, both one-time network menus on the built-in Ethernet adapter, reset and direct Debian launch. iPXE stayed disabled per saved policy. No full network installation was repeated. The eMMC FIT header and BL33 were independently read back. The Recovery root update is documented in [Recovery build notes](../recovery/docs/BUILD.md).
