@@ -1,9 +1,10 @@
 # Development status
 
-**Accepted through Phase 6.8.** The [planned roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) starts with the Recovery GRUB menu (6.9), followed by ARM virtualization (6.10), hardware monitoring (6.11) and Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
+**Accepted through Phase 6.8.** Phase 6.9 awaits user acceptance. The [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) continues with ARM virtualization (6.10), hardware monitoring (6.11) and Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| Phase 6.9 | Desktop deployed, board and HVF tested | [Recovery GRUB menu](recovery/docs/MENU.md), five-second CLI default, XFCE and RAM boot. |
 | 2026-12-14 hardware follow-up | Short RTC retention passed, TF sampled read-only | [Battery and replacement card](phase3a/HIL3.md#2026-12-14-battery-and-replacement-tf). FAT metadata warnings remain. |
 | Phase 6.8 | Board and HVF tested | [Compact Setup dialogs](phase6/SETUP.md), contextual help and adapter identification. |
 | Phase 6.7 | Board and HVF tested | [Mixed loader and class priorities](phase6/BOOT-PRIORITIES.md), version 1 policy import, offline pin retention and local Setup/F12 watchdog cancellation. Board idle windows 335 s and 330 s. Multi-ESP removal and return tested in HVF. |
