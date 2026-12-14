@@ -14,12 +14,13 @@ for driver in virtio_net virtio_blk; do
 done
 i=0
 while read -r module; do
+    ((++i))
     case "$module" in
         *.xz) xzcat "$module" ;;
         *.zst) zstdcat "$module" ;;
         *.ko) cat "$module" ;;
         *) exit 1 ;;
-    esac >"root/mod$(printf "%03d" "$((++i))").ko"
+    esac >"root/mod$(printf "%03d" "$i").ko"
 done < <(awk '!seen[$0]++' modules)
 cat >root/dhcp <<'DHCP'
 #!/bin/sh
@@ -38,6 +39,10 @@ uname -a
 test "$(cat /sys/devices/system/cpu/online)" = 0-3
 echo SMP_OK
 for mod in /mod*.ko; do insmod "$mod"; done
+for attempt in 1 2 3 4 5; do
+    if test -e /sys/class/net/eth0 && test -b /dev/vda; then break; fi
+    sleep 1
+done
 ip link set eth0 up
 udhcpc -n -q -t 3 -i eth0 -s /dhcp
 ip -4 addr show eth0 | grep 'inet '
