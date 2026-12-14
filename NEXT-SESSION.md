@@ -1,10 +1,10 @@
 # Next session handoff
 
-Check the local feature/recovery-grub branch for Phase 6.9 before using the earlier baseline [milestone/phase6](phase6/MILESTONE.md). Inspect the current Git state and identify the installed disk before any new hardware session. Old feature branch names and build IDs below describe past tests.
+Check the local feature/virtualization branch for [Phase 6.10](phase6/VIRTUALIZATION.md) before using the earlier baseline [milestone/phase6](phase6/MILESTONE.md). Inspect the current Git state and identify the installed disk before any new hardware session. Old feature branch names and build IDs below describe past tests.
 
-[Phase 6.9](recovery/docs/MENU.md) is deployed to the eMMC Recovery partitions and awaits review. Production Debian is back online. Use wired SSH first. Keep the prior EFI and SquashFS rollback files outside the active live directory. Upstream synchronization is deferred.
+[Phase 6.9](recovery/docs/MENU.md) is deployed and accepted. Phase 6.10 RELEASE 5c675d3e is on eMMC and awaits review. KVM passed. Keep the PCIe SMMU mappings and EL2 handoff unchanged. MT7922 VFIO registration failed its coherency check. Production Debian is back online. Use wired SSH first. Keep the prior EFI and SquashFS rollback files outside the active live directory. Upstream synchronization is deferred.
 
-As of 2026-12-14, RELEASE 57efb986 booted the **production KIOXIA 512 GB NVMe**. The spare disk is no longer installed. The replacement TF was sampled previously but did not appear as a block device during 6.9. [RTC retention and TF read checks](phase3a/HIL3.md#2026-12-14-battery-and-replacement-tf) are recorded separately. Leave the card unchanged.
+As of 2026-12-14, RELEASE 5c675d3e booted the **production KIOXIA 512 GB NVMe**. The spare disk is no longer installed. The replacement TF was sampled previously but did not appear as a block device during 6.9. [RTC retention and TF read checks](phase3a/HIL3.md#2026-12-14-battery-and-replacement-tf) are recorded separately. Leave the card unchanged.
 
 Use SSH over mDNS first for Linux administration. Reserve PicoKVM for preboot interaction, display verification or recovery when SSH is unavailable. Confirm storage identity and visibility before deployment. Normal Debian hides eMMC by default. Use Recovery SSH for eMMC maintenance when needed. Keep the production NVMe, GPT, variables and logo slots intact.
 

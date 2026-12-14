@@ -46,7 +46,7 @@
 
 ## Phase 6.8 之后的开发路线
 
-2026-12-13 确定。当前已验收基线为 `milestone/phase6`。6.9 已部署待验收，其余为计划，实际完成度以[开发状态](../STATUS.md)为准。先沿用 v1.1 及已锁定依赖，后续单独评估上游同步。
+2026-12-13 确定。当前已验收基线为 `milestone/phase6`。6.9 已验收，6.10 已部署待复核，其余为计划，实际完成度以[开发状态](../STATUS.md)为准。先沿用 v1.1 及已锁定依赖，后续单独评估上游同步。
 
 | 阶段 | 目标 | 验收重点 |
 | --- | --- | --- |
@@ -65,9 +65,7 @@ eMMC 与 ISO 使用[同一个菜单生成器](../recovery/build/grub-menu.sh)，
 
 ### 6.10 先确认能力，再决定开关
 
-既有实机安装器日志记录了所有 CPU 从 EL2 启动以及 KVM VHE 初始化成功。尚未以板端 Guest 启动验证虚拟化，也未确认通用禁用开关可行。Mac HVF 测试不能替代板端 KVM 验收。IOMMU 分组和 PCIe 直通单独评估。
-
-优先提供可核实的只读能力信息。只有在验证主次 CPU、PSCI、EFI Runtime 和不同系统的启动交接后，才考虑提供 Enabled / Disabled。不得以 Linux 专用参数冒充硬件开关。涉及 BL31 或安全资源调整时另行决策。
+[6.10 实测记录](../phase6/VIRTUALIZATION.md)涵盖板端四核 KVM 来宾、隔离 TCP 回显和内存虚拟盘。Setup 只读展示 EL2、VHE、GICv3、SMMUv3 与 PCIe 映射。PSCI 从核交接和 DMA 旁路没有安全切换依据，保留当前默认行为。MT7922 在 VFIO 注册阶段被一致性检查拒绝，未完成直通。不得伪造 DMA 一致性。
 
 Runtime MMC 继续冻结，后续设计不得依赖跨重启的 OS Runtime 非易失写入。固件及 Recovery Web TTY 暂缓。
 
