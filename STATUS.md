@@ -1,9 +1,10 @@
 # Development status
 
-**Accepted through Phase 6.9.** Phase 6.10 awaits review with a VFIO limitation. The [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) continues with hardware monitoring (6.11) and Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
+**Accepted through Phase 6.10.** Phase 6.11 is deployed for review. The [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) continues with Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| Phase 6.11 | Board, host and HVF tested | [Hardware Monitor](phase6/MONITOR.md). Seven thermal channels, five clocks, six voltage setpoints and controller SMART. |
 | Phase 6.10 | Board KVM and Setup passed, PCI assignment blocked | [ARM virtualization](phase6/VIRTUALIZATION.md). No EL2 or IOMMU disable switches. |
 | Phase 6.9 | Desktop deployed, board and HVF tested | [Recovery GRUB menu](recovery/docs/MENU.md), five-second CLI default, XFCE and RAM boot. |
 | 2026-12-14 hardware follow-up | Short RTC retention passed, TF sampled read-only | [Battery and replacement card](phase3a/HIL3.md#2026-12-14-battery-and-replacement-tf). FAT metadata warnings remain. |
