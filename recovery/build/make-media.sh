@@ -9,7 +9,9 @@ mode=${2:-all}
 test "$mode" = all || test "$mode" = --iso-only
 media="$out/media"
 mkdir "$media"
-boot_flags='boot=live nopersistence noresume fsck.mode=skip systemd.gpt_auto=no rd.systemd.gpt_auto=no console=tty0 console=ttyS2,1500000 console=ttyAMA0,115200'
+menu() {
+    bash "$base/build/grub-menu.sh" "$1" "${RECOVERY_PROFILE:-core}" > "$media/$1.cfg"
+}
 mkefi() {
     grub-script-check "$2"
     local image=$1 config=$2
@@ -20,14 +22,7 @@ mkefi() {
 iso="$media/iso"
 mkdir -p "$iso/live" "$iso/EFI/BOOT"
 for name in vmlinuz initrd.img filesystem.squashfs; do cp --reflink=auto "$out/$name" "$iso/live/$name"; done
-cat > "$media/iso.cfg" <<CFG
-set timeout=0
-menuentry 'NanoPi System Recovery (Live)' {
-  search --no-floppy --label $RECOVERY_ISO_LABEL --set=root
-  linux /live/vmlinuz $boot_flags live-media=/dev/disk/by-label/$RECOVERY_ISO_LABEL
-  initrd /live/initrd.img
-}
-CFG
+menu iso
 mkefi "$iso/EFI/BOOT/BOOTAA64.EFI" "$media/iso.cfg"
 # El Torito stores the load size in a UINT16 counted in 512-byte sectors.
 truncate -s 16M "$media/efi.img"
@@ -43,16 +38,7 @@ if [[ "$mode" == --iso-only ]]; then
     sha256sum vmlinuz initrd.img filesystem.squashfs nanopi-recovery-arm64.iso packages.tsv > SHA256SUMS
     exit 0
 fi
-cat > "$media/emmc.cfg" <<CFG
-if linux (memdisk)/recovery/vmlinuz $boot_flags acpi=off live-media=/dev/disk/by-partuuid/$RECOVERY_LIVE_GUID; then
-  if initrd (memdisk)/recovery/initrd.img; then
-    boot
-  fi
-fi
-echo 'NanoPi System Recovery could not load its kernel or initramfs.'
-sleep 3
-exit
-CFG
+menu emmc
 mkefi "$media/Recovery.efi" "$media/emmc.cfg" \
     "recovery/vmlinuz=$out/vmlinuz" "recovery/initrd.img=$out/initrd.img"
 truncate -s 512M "$out/recovery-esp.fat"

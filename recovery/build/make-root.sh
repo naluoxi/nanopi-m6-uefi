@@ -93,7 +93,7 @@ install -Dm644 "$base/config/10-console.conf" "$root/etc/systemd/system/getty@tt
 install -Dm644 "$base/config/10-serial.conf" "$root/etc/systemd/system/serial-getty@.service.d/10-recovery.conf"
 install -Dm644 "$base/config/sshd-ephemeral-keys.service" "$root/etc/systemd/system/sshd-ephemeral-keys.service"
 install -Dm755 "$base/config/recovery-help" "$root/usr/local/bin/recovery-help"
-printf '%s\n' 'case "$-" in *i*) recovery-help;; esac' > "$root/etc/profile.d/recovery.sh"
+install -Dm644 "$base/config/recovery-profile.sh" "$root/etc/profile.d/recovery.sh"
 if [[ -n "$authorized" ]]; then
     install -d -m700 "$root/root/.ssh"
     install -m600 "$authorized" "$root/root/.ssh/authorized_keys"
