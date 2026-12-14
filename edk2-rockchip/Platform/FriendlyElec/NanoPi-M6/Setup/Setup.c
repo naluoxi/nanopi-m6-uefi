@@ -11,7 +11,8 @@ typedef enum {
   NoAction,
   Storage,
   SystemDate, SystemTime,
-  CpuPage, UsbPage, OnboardPage, PciePage, TreePage,
+  CpuPage, UsbPage, OnboardPage, PciePage, TreePage, VirtPage,
+  VirtLevel, VirtEl2, VirtVhe, VirtGic, VirtSmmu, VirtPorts,
   CpuLittle, CpuBig01, CpuBig23, CpuProfile, CpuDetails,
   UsbRole, GpuPolicy, NpuPolicy, EmmcPolicy, DisplayPolicy, PcieDetails,
   FdtMode,
@@ -73,6 +74,16 @@ STATIC CONST ROW mAdvanced[] = {
   { L"Network Configuration", Network, L"iPXE and UEFI use separate network settings. Linux is unaffected." },
   { L"Device Tree Configuration", TreePage, L"Select the embedded tree and OS configuration tables." },
   { L"Hardware Monitor", CpuDetails, L"Read current SCMI clocks and regulator setpoints." },
+  { L"Virtualization", VirtPage, L"Inspect CPU features and the current device tree." },
+};
+
+STATIC CONST ROW mVirt[] = {
+  { L"Firmware level", VirtLevel, L"Current exception level of Setup. A host OS needs EL2 to use KVM." },
+  { L"ARM virtualization", VirtEl2, L"EL2 support reported by the current CPU." },
+  { L"Host extensions (VHE)", VirtVhe, L"Hardware support for running a host kernel at EL2. The OS selects its mode." },
+  { L"GICv3 (FDT)", VirtGic, L"Interrupt controller described in the active device tree." },
+  { L"SMMUv3 (FDT)", VirtSmmu, L"DMA translation hardware listed in the active device tree." },
+  { L"Mapped PCIe hosts", VirtPorts, L"PCIe hosts mapped to SMMUv3. Device assignment also requires DMA coherency and OS support." },
 };
 
 STATIC CONST ROW mTree[] = {
@@ -159,7 +170,8 @@ STATIC CONST PAGE mAdvancedPages[] = {
   PAGE_ENTRY (L"USB Configuration", mUsb),
   PAGE_ENTRY (L"Onboard Devices", mOnboard),
   PAGE_ENTRY (L"PCIe Configuration", mPcie),
-  PAGE_ENTRY (L"Device Tree Configuration", mTree)
+  PAGE_ENTRY (L"Device Tree Configuration", mTree),
+  PAGE_ENTRY (L"Virtualization", mVirt)
 };
 
 CONST CHAR16 *
@@ -208,6 +220,11 @@ RowValue (
   UINTN Size;
 
   *Value = 0;
+  if (Action >= VirtLevel && Action <= VirtPorts) {
+    VirtualizationValue (Action - VirtLevel, Value);
+    return;
+  }
+
   switch (Action) {
     case Compatibility:
       UnicodeSPrint (Value, 200, L"[%s]", CompatibilityEnabled (Setup) ? L"Enabled" : L"Disabled");
@@ -726,7 +743,7 @@ Section (SETUP_CONSOLE *Console, UINTN Row, UINTN Width, CONST CHAR16 *Title)
 STATIC BOOLEAN
 OpensMenu (ACTION Action)
 {
-  return (Action >= CpuPage && Action <= TreePage) ||
+  return (Action >= CpuPage && Action <= VirtPage) ||
          Action == NetPriorities ||
          Action == BootOrder || Action == Network || Action == Override ||
          Action == Logo || Action == CreateEntry || Action == FilePage;
@@ -850,7 +867,7 @@ DrawPage (
     }
 
     Attr = Index == Row ? EFI_TEXT_ATTR (EFI_WHITE, EFI_BLUE) :
-           EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Tab == 2) ?
+           EFI_TEXT_ATTR ((Page->Rows[Index].Action == NoAction || Tab == 2 || Page->Rows == mVirt) ?
                           EFI_DARKGRAY : EFI_BLACK, EFI_LIGHTGRAY);
     ScreenRow = 4 + Index - First;
     if (Tab == 0 && Visible >= Page->Count + 4) {
@@ -879,7 +896,7 @@ DrawPage (
     }
     if (Value[0] != 0) {
       DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
-      if (Value[0] != L'[' && Tab != 2 && Page->Rows[Index].Action != NoAction) {
+      if (Value[0] != L'[' && Tab != 2 && Page->Rows != mVirt && Page->Rows[Index].Action != NoAction) {
         UnicodeSPrint (Label, sizeof (Label), L"[%s]", Value);
         StrCpyS (Value, ARRAY_SIZE (Value), Label);
       }
@@ -1033,7 +1050,7 @@ RunSetup (
       Boot.List = NULL;
     }
     if (Key.UnicodeChar == CHAR_CARRIAGE_RETURN) {
-      if (Action >= CpuPage && Action <= TreePage) {
+      if (Action >= CpuPage && Action <= VirtPage) {
         Subpage = &mAdvancedPages[Action - CpuPage];
         Subrow = 0;
       } else if (Action == LiveBoot) {

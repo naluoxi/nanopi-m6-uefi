@@ -28,6 +28,7 @@
   RecoveryPath.c
   RecoveryPath.h
   Info.c
+  Virtualization.c
   Rtc.c
   PlatformSettings.c
 

@@ -152,7 +152,10 @@ VOID CpuSelect (IN OUT SETUP *Setup, IN UINTN Cluster);
 VOID FormatCpuSetting (IN SETUP *Setup, IN UINTN Cluster, OUT CHAR16 *Value);
 VOID DeviceSelect (IN OUT SETUP *Setup, IN UINT32 Feature);
 VOID FormatDeviceSetting (IN SETUP *Setup, IN UINT32 Feature, OUT CHAR16 *Value);
-VOID MainValues (IN SETUP *Setup, OUT CHAR16 Values[][100]);
+VOID VirtualizationValue (IN UINTN Field, OUT CHAR16 *Value);
+
+VOID
+MainValues (IN SETUP *Setup, OUT CHAR16 Values[][100]);
 CONST CHAR16 *FdtLabel (IN UINT32 Mode);
 CONST CHAR16 *TableLabel (IN UINT32 Mode);
 
