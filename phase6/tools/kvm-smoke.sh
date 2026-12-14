@@ -47,6 +47,8 @@ ip link set eth0 up
 udhcpc -n -q -t 3 -i eth0 -s /dhcp
 ip -4 addr show eth0 | grep 'inet '
 echo DHCP_OK
+test "$(echo M6_ROUNDTRIP | nc -w 3 10.0.2.100 9010 | head -n 1)" = M6_ROUNDTRIP
+echo NETWORK_OK
 test "$(cat /sys/block/vda/size)" = 32768
 echo M6_GUEST_WRITE >/dev/vda
 sync
@@ -61,8 +63,8 @@ truncate -s 16M scratch
 timeout 60 qemu-system-aarch64 -machine virt,accel=kvm,gic-version=3 -cpu host \
     -smp 4 -m 512 -nodefaults -display none -serial stdio -no-reboot \
     -kernel "/boot/vmlinuz-$(uname -r)" -initrd initrd -append 'console=ttyAMA0 panic=1' \
-    -netdev user,id=lan,restrict=on -device virtio-net-pci,netdev=lan,romfile= \
-    -drive file=scratch,format=raw,if=virtio | tee serial
+    -netdev user,id=lan,restrict=on,guestfwd=tcp:10.0.2.100:9010-cmd:/bin/cat -device virtio-net-pci,netdev=lan,romfile= \
+    -drive file=scratch,format=raw,if=virtio </dev/null | tee serial
 grep -q GUEST_OK serial
 test "$(head -c 14 scratch)" = M6_GUEST_WRITE
 echo KVM_SMOKE_PASS
