@@ -7,6 +7,8 @@
 - 运行 FDT 通过只读 `/sys/firmware/fdt` 采样，为当前 7.3.4 内核由 GRUB 加载并经过 EFI Stub 修改后的树。各树的反编译文本、原始 FDT、DTC 日志位于 `.local/artifacts/phase1a/dt/`。
 - 板级证据是 FriendlyElec `NanoPi_M6_2405_SCH.PDF`（归档 `.local/reference/friendlyelec/`）。第 1 页标识 RK3588S、GMAC1、Key E、Key M、USB-A、HDMI、RTC 和三类存储；电源、复位及 GPIO 由相应页签和 BSP 复核。V1 的音频图为 RT5616；不将 M6 V2 codec 或 compatible 纳入此固件。实物 PCB 丝印仍需确认。[FriendlyElec M6 资料](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_M6/zh)
 
+自 [6.11.1](../phase6/NVME-HANDOFF.md) 起，EDK2 编译板级入口 `NanoPiM6Mainline.dts`，包含原版 V1 DTS，再为 M-key 供电增加 `regulator-boot-on`。上游文件及哈希保持不变。
+
 ## 硬件和交接矩阵
 
 | 项目 | BSP / v1.1 Vendor | Linux V1 及现行运行 FDT | 归类、依据与验收 |

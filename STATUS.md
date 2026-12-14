@@ -1,9 +1,10 @@
 # Development status
 
-**Accepted through Phase 6.10.** Phase 6.11 is deployed for review. The [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) continues with Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
+**Accepted through Phase 6.11.** The NVMe power handoff fix is deployed for review. The [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线) continues with Setup profiles (6.12). Updates and rollback, automatic recovery and security are planned for phases 7–9.
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| Phase 6.11.1 | Mainline M-key supply handoff | [NVMe power and SMART verification](phase6/NVME-HANDOFF.md) |
 | Phase 6.11 | Board, host and HVF tested | [Hardware Monitor](phase6/MONITOR.md). Seven thermal channels, five clocks, six voltage setpoints and controller SMART. |
 | Phase 6.10 | Board KVM and Setup passed, PCI assignment blocked | [ARM virtualization](phase6/VIRTUALIZATION.md). No EL2 or IOMMU disable switches. |
 | Phase 6.9 | Desktop deployed, board and HVF tested | [Recovery GRUB menu](recovery/docs/MENU.md), five-second CLI default, XFCE and RAM boot. |
