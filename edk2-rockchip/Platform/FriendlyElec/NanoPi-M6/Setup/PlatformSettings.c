@@ -83,7 +83,7 @@ CpuInventory (
     return;
   }
   Used = UnicodeSPrint (Text, sizeof (Text), L"RK3588S - clock rates measured in firmware\n"
-                         L"Voltage is a regulator setpoint. Temperature unavailable.\n");
+                         L"Voltage is a regulator setpoint. See Hardware Monitor for temperatures.\n");
   for (UINTN Index = 0; Index < M6_CLUSTER_COUNT; Index++) {
     ZeroMem (&Cluster, sizeof (Cluster));
     Cluster.ApplyStatus = Protocol->ReadCluster (Index, &Cluster) == EFI_SUCCESS ?

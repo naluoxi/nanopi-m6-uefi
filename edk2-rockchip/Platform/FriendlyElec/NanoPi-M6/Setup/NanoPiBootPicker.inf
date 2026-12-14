@@ -30,6 +30,8 @@
   Info.c
   Rtc.c
   PlatformSettings.c
+  Monitor.c
+  Monitor.h
 
 [Packages]
   MdePkg/MdePkg.dec
@@ -81,6 +83,7 @@
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleNetworkProtocolGuid
   gM6DefaultLogoProtocolGuid
+  gM6MonitorProtocolGuid
   gM6CpuInfoProtocolGuid
   gPcf8563RealTimeClockLibI2cMasterProtocolGuid
   gEfiBlockIoProtocolGuid

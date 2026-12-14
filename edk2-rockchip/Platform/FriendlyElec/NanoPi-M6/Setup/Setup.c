@@ -4,6 +4,7 @@
 **/
 
 #include "Setup.h"
+#include "Monitor.h"
 #include <Library/PcdLib.h>
 #include <Guid/ImageAuthentication.h>
 
@@ -35,7 +36,9 @@ typedef enum {
   Save,
   Discard,
   Defaults,
-  Reset
+  Reset,
+  MonitorPage, RailPage, SmartPage,
+  SensorBase, SensorEnd = SensorBase + SensorCount
 } ACTION;
 
 typedef struct {
@@ -73,7 +76,7 @@ STATIC CONST ROW mAdvanced[] = {
   { L"PCIe Configuration", PciePage, L"Inspect fixed board wiring and firmware support." },
   { L"Network Configuration", Network, L"iPXE and UEFI use separate network settings. Linux is unaffected." },
   { L"Device Tree Configuration", TreePage, L"Select the embedded tree and OS configuration tables." },
-  { L"Hardware Monitor", CpuDetails, L"Read current SCMI clocks and regulator setpoints." },
+  { L"Hardware Monitor", MonitorPage, L"Live thermal, clock, regulator and NVMe health readings." },
   { L"Virtualization", VirtPage, L"Inspect CPU features and the current device tree." },
 };
 
@@ -174,6 +177,60 @@ STATIC CONST PAGE mAdvancedPages[] = {
   PAGE_ENTRY (L"Virtualization", mVirt)
 };
 
+#define READING(Label, Id, Help)  { L##Label, (ACTION)(SensorBase + Id), L##Help }
+
+STATIC CONST ROW mSummary[] = {
+  READING ("SoC Package", PackageTemp, "TSADC 0. Updates every second. Red at 85 C is advisory only."),
+  READING ("CPU Little", LittleTemp, "TSADC 3. Cortex-A55, CPU 0-3."),
+  READING ("CPU Big 0", Big0Temp, "TSADC 1. Cortex-A76, CPU 4-5."),
+  READING ("CPU Big 1", Big1Temp, "TSADC 2. Cortex-A76, CPU 6-7."),
+  READING ("SoC Center", CenterTemp, "TSADC 4. On-die temperature, not ambient."),
+  READING ("GPU", GpuTemp, "TSADC 5. Local temperature, independent of GPU activity."),
+  READING ("NPU", NpuTemp, "TSADC 6. Local temperature, independent of NPU activity."),
+  READING ("NVMe Composite", DiskTemp, "SMART controller temperature. Updates every five seconds."),
+  READING ("CPU Little Clock", LittleClock, "SCMI firmware rate for CPU 0-3."),
+  READING ("CPU Big 0 Clock", Big0Clock, "SCMI firmware rate for CPU 4-5."),
+  READING ("CPU Big 1 Clock", Big1Clock, "SCMI firmware rate for CPU 6-7."),
+  READING ("GPU Clock Setting", GpuClock, "SCMI reported rate. The GPU may be idle or powered off."),
+  READING ("NPU Clock Setting", NpuClock, "SCMI reported rate. The NPU may be idle or powered off."),
+  { L"Voltage Setpoints", RailPage, L"Read regulator selectors. These are not ADC measurements." },
+  { L"NVMe Health Information", SmartPage, L"Read the first NVMe controller health log." },
+};
+
+STATIC CONST ROW mRails[] = {
+  READING ("CPU Little", LittleRail, "RK806 BUCK2. Programmed voltage, not a measurement."),
+  READING ("CPU Big 0", Big0Rail, "RK860x regulator setpoint for CPU 4-5."),
+  READING ("CPU Big 1", Big1Rail, "RK860x regulator setpoint for CPU 6-7."),
+  READING ("GPU", GpuRail, "RK806 BUCK1. The setpoint does not imply the rail is active."),
+  READING ("SoC Logic", LogicRail, "RK806 BUCK3 output setting."),
+  READING ("DDR", DdrRail, "RK806 BUCK5 output setting."),
+};
+
+STATIC CONST ROW mHealth[] = {
+  READING ("Critical Warning", DiskAlert, "NVMe SMART warning bits. Zero means no active warning."),
+  READING ("Composite Temperature", DiskTemp, "Controller-wide SMART temperature, rounded to degrees C."),
+  READING ("Available Spare", DiskSpare, "Remaining spare capacity."),
+  READING ("Spare Threshold", DiskThreshold, "Controller warning threshold for available spare."),
+  READING ("Percentage Used", DiskWear, "Estimated endurance consumed. Can exceed 100 percent."),
+  READING ("Power On Hours", DiskHours, "Cumulative powered-on hours reported by the controller."),
+  READING ("Power Cycles", DiskCycles, "Lifetime power cycle count."),
+  READING ("Unsafe Shutdowns", DiskUnsafe, "Lifetime count reported by the controller."),
+  READING ("Media Errors", DiskErrors, "Unrecovered data integrity errors."),
+  READING ("Error Log Entries", DiskErrorLog, "Lifetime count of error information log entries."),
+};
+
+STATIC CONST PAGE mMonitorPages[] = {
+  PAGE_ENTRY (L"Hardware Monitor", mSummary),
+  PAGE_ENTRY (L"Voltage Setpoints", mRails),
+  PAGE_ENTRY (L"NVMe Health Information", mHealth)
+};
+
+STATIC BOOLEAN
+IsReading (ACTION Action)
+{
+  return Action >= SensorBase && Action < SensorEnd;
+}
+
 CONST CHAR16 *
 FdtLabel (
   IN UINT32 Mode
@@ -220,6 +277,10 @@ RowValue (
   UINTN Size;
 
   *Value = 0;
+  if (IsReading (Action)) {
+    SensorValue ((SENSOR_ID)(Action - SensorBase), Value);
+    return;
+  }
   if (Action >= VirtLevel && Action <= VirtPorts) {
     VirtualizationValue (Action - VirtLevel, Value);
     return;
@@ -744,6 +805,7 @@ STATIC BOOLEAN
 OpensMenu (ACTION Action)
 {
   return (Action >= CpuPage && Action <= VirtPage) ||
+         (Action >= MonitorPage && Action <= SmartPage) ||
          Action == NetPriorities ||
          Action == BootOrder || Action == Network || Action == Override ||
          Action == Logo || Action == CreateEntry || Action == FilePage;
@@ -828,7 +890,7 @@ DrawPage (
     DrawLine (Console, HelpEnd + 3, HelpCol, Console->Columns - HelpCol - 2,
               EFI_TEXT_ATTR (EFI_BLACK, EFI_LIGHTGRAY), Focus == PrioritySlot ? L"F5/F6       Move" :
               Adjustable ? L"F5/F6       Change" :
-              (Tab == 2 ? L"Read only" : L"Enter       Select"));
+              ((Tab == 2 || IsReading (Focus)) ? L"Read only" : L"Enter       Select"));
     DrawWrapped (Console, HelpEnd + 4, HelpCol, Console->Columns - HelpCol - 2, 5,
                  L"F1          Help\nF7          Zoom\nF9          Defaults\nF10         Save/Exit\nEsc         Back", 0);
   }
@@ -896,12 +958,15 @@ DrawPage (
     }
     if (Value[0] != 0) {
       DrawLine (Console, ScreenRow, 2, LabelWidth, Attr, Page->Rows[Index].Label);
-      if (Value[0] != L'[' && Tab != 2 && Page->Rows != mVirt && Page->Rows[Index].Action != NoAction) {
+      if (Value[0] != L'[' && Tab != 2 && Page->Rows != mVirt && !IsReading (Page->Rows[Index].Action) && Page->Rows[Index].Action != NoAction) {
         UnicodeSPrint (Label, sizeof (Label), L"[%s]", Value);
         StrCpyS (Value, ARRAY_SIZE (Value), Label);
       }
       DrawLine (Console, ScreenRow, 2 + LabelWidth, Width - LabelWidth,
-                Row == Index ? Attr : EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY), Value);
+                IsReading (Page->Rows[Index].Action) &&
+                SensorAlert ((SENSOR_ID)(Page->Rows[Index].Action - SensorBase)) ?
+                  EFI_TEXT_ATTR (EFI_WHITE, EFI_RED) :
+                  (Row == Index ? Attr : EFI_TEXT_ATTR (EFI_BLUE, EFI_LIGHTGRAY)), Value);
     } else {
       UnicodeSPrint (Label, sizeof (Label), L"%s%s", OpensMenu (Page->Rows[Index].Action) ?
                      L"> " : Page->Rows[Index].Label[0] == L'>' ? L"" : L"  ", Page->Rows[Index].Label);
@@ -943,6 +1008,9 @@ RunSetup (
     CHAR16 Label[144];
     UINTN Target;
   } *Labels = NULL;
+  EFI_EVENT Tick = NULL;
+  UINTN Poll = 0;
+  UINTN MonitorRow = 0;
   UINTN Subrow = 0;
   UINTN *Row;
 
@@ -1027,7 +1095,37 @@ RunSetup (
       Page = &BootPage;
       *Row = MIN (*Row, Page->Count - 1);
     }
+    if (Page->Rows == mSummary || Page->Rows == mRails || Page->Rows == mHealth) {
+      if (Tick == NULL) {
+        if (!EFI_ERROR (gBS->CreateEvent (EVT_TIMER, 0, NULL, NULL, &Tick))) {
+          if (EFI_ERROR (gBS->SetTimer (Tick, TimerPeriodic, 10000000))) {
+            gBS->CloseEvent (Tick);
+            Tick = NULL;
+          }
+        }
+        Poll = 0;
+        RefreshSensors (TRUE);
+      }
+    } else if (Tick != NULL) {
+      gBS->CloseEvent (Tick);
+      Tick = NULL;
+    }
+
     DrawPage (&Setup, Tab, *Row, Page, &Boot);
+    if (Tick != NULL) {
+      UINTN Ready;
+      EFI_EVENT Events[2] = {
+        Setup.Console.InputEx != NULL ? Setup.Console.InputEx->WaitForKeyEx : gST->ConIn->WaitForKey,
+        Tick
+      };
+
+      Present (&Setup.Console);
+      if (!EFI_ERROR (gBS->WaitForEvent (2, Events, &Ready)) && Ready == 1) {
+        Poll = (Poll + 1) % 5;
+        RefreshSensors (Poll == 0);
+        continue;
+      }
+    }
     Key = ReadKey (&Setup.Console);
     Action = Page->Rows[*Row].Action;
     if (Action == PrioritySlot) {
@@ -1053,6 +1151,12 @@ RunSetup (
       if (Action >= CpuPage && Action <= VirtPage) {
         Subpage = &mAdvancedPages[Action - CpuPage];
         Subrow = 0;
+      } else if (Action >= MonitorPage && Action <= SmartPage) {
+        MonitorRow = Subrow;
+        Subpage = &mMonitorPages[Action - MonitorPage];
+        Subrow = 0;
+      } else if (IsReading (Action)) {
+        continue;
       } else if (Action == LiveBoot) {
         OneTimeBoot (&Setup, Targets, TargetCount, Labels[*Row - ARRAY_SIZE (mExit)].Target);
       } else if (Tab == 0 && Action == NoAction) {
@@ -1107,7 +1211,10 @@ RunSetup (
         RunAction (&Setup, SaveExit);
         break;
       case SCAN_ESC:
-        if (Subpage != NULL) {
+        if (Subpage == &mMonitorPages[1] || Subpage == &mMonitorPages[2]) {
+          Subpage = &mMonitorPages[0];
+          Subrow = MonitorRow;
+        } else if (Subpage != NULL) {
           Subpage = NULL;
         } else {
           RunAction (&Setup, DiscardExit);
@@ -1118,6 +1225,7 @@ RunSetup (
     }
   }
 
+  if (Tick != NULL) { gBS->CloseEvent (Tick); }
   if (Labels != NULL) { FreePool (Labels); }
   if (Boot.List) { EfiBootManagerFreeLoadOptions (Boot.List, Boot.Count); }
   if (ExitRows != NULL) {
