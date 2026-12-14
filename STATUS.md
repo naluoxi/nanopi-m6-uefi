@@ -1,10 +1,10 @@
 # Development status
 
-**Accepted through Phase 6.11.1.** [Setup profiles](phase6/PROFILES.md) are deployed for review. See the [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线). Updates and rollback, automatic recovery and security are planned for phases 7–9.
+**Accepted through Phase 6.12.** [Setup profiles](phase6/PROFILES.md) passed board acceptance on 2026-12-14. See the [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线). Updates and rollback, automatic recovery and security are planned for phases 7–9.
 
 | Stage | Status | Scope |
 | --- | --- | --- |
-| Phase 6.12 | RELEASE 2a20c3b2 deployed for review | [BIOS Profile Manager](phase6/PROFILES.md). Four local slots, USB import/export and staged preview. |
+| Phase 6.12 | RELEASE 2a20c3b2 accepted | [BIOS Profile Manager](phase6/PROFILES.md). Four local slots, USB import/export and staged preview. |
 | Phase 6.11.1 | Mainline M-key supply handoff | [NVMe power and SMART verification](phase6/NVME-HANDOFF.md) |
 | Phase 6.11 | Board, host and HVF tested | [Hardware Monitor](phase6/MONITOR.md). Seven thermal channels, five clocks, six voltage setpoints and controller SMART. |
 | Phase 6.10 | Board KVM and Setup passed, PCI assignment blocked | [ARM virtualization](phase6/VIRTUALIZATION.md). No EL2 or IOMMU disable switches. |
