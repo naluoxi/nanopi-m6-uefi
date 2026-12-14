@@ -56,6 +56,7 @@
   RockchipPlatformLib
 
 [Protocols]
+  gM6MonitorProtocolGuid
   gM6CpuInfoProtocolGuid
   gEfiVariableWriteArchProtocolGuid               ## CONSUMES
   gEfiMemoryAttributeProtocolGuid                 ## CONSUMES

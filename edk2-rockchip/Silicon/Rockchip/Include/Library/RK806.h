@@ -14,6 +14,9 @@
 #define NA  -1
 #define BIT(n)  (1 << (n))
 /* rk806 buck*/
+UINT32
+RK806ReadBuckUv (IN UINTN Buck);
+
 #define RK806_BUCK_ON_VSEL(n)   (0x1a + n - 1)
 #define RK806_BUCK_SLP_VSEL(n)  (0x24 + n - 1)
 #define RK806_BUCK_CONFIG(n)    (0x10 + n - 1)

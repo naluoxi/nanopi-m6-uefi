@@ -18,13 +18,14 @@
 #include <Protocol/Rk860xRegulator.h>
 #include <VarStoreData.h>
 #include <M6Settings.h>
+#include <M6Monitor.h>
+#include <Library/IoLib.h>
+#include <ScmiDefinitions.h>
+#include "M6Thermal.h"
 
 #include "RK3588DxeFormSetGuid.h"
 #include "CpuPerformance.h"
 
-#define SCMI_CLK_CPUL    0
-#define SCMI_CLK_CPUB01  2
-#define SCMI_CLK_CPUB23  3
 
 #define FREQ_1_MHZ  1000000
 
@@ -161,6 +162,28 @@ ScmiGetClockRate (
   return ClockProtocol->RateGet (ClockProtocol, ClockId, Hz);
 }
 
+STATIC
+VOID
+EFIAPI
+M6Sample (
+  OUT M6_SENSORS *Sensors
+  )
+{
+  ZeroMem (Sensors, sizeof (*Sensors));
+  M6ReadTemperatures (Sensors);
+  if (EFI_ERROR (ScmiGetClockRate (SCMI_CLK_GPU, &Sensors->GpuHz))) {
+    Sensors->GpuHz = 0;
+  }
+  if (EFI_ERROR (ScmiGetClockRate (SCMI_CLK_NPU, &Sensors->NpuHz))) {
+    Sensors->NpuHz = 0;
+  }
+
+  Sensors->LittleUv = RK806ReadBuckUv (2);
+  Sensors->GpuUv    = RK806ReadBuckUv (1);
+  Sensors->LogicUv  = RK806ReadBuckUv (3);
+  Sensors->DdrUv    = RK806ReadBuckUv (5);
+}
+
 STATIC M6_CLUSTER mM6Clusters[M6_CLUSTER_COUNT];
 STATIC BOOLEAN mM6ClockOverride[M6_CLUSTER_COUNT];
 
@@ -219,6 +242,7 @@ ApplyM6CpuPolicy (
   VOID
   )
 {
+  STATIC M6_MONITOR_PROTOCOL Monitor = { M6Sample };
   STATIC M6_CPU_INFO_PROTOCOL Protocol = { M6ReadCluster };
   EFI_HANDLE Handle = NULL;
   M6_CPU_POLICY Policy;
@@ -280,7 +304,8 @@ ApplyM6CpuPolicy (
     }
   }
 
-  Status = gBS->InstallMultipleProtocolInterfaces (&Handle, &gM6CpuInfoProtocolGuid, &Protocol, NULL);
+  Status = gBS->InstallMultipleProtocolInterfaces (&Handle, &gM6CpuInfoProtocolGuid, &Protocol,
+                                                  &gM6MonitorProtocolGuid, &Monitor, NULL);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_WARN, "Cannot publish M6 CPU status: %r\n", Status));
   }

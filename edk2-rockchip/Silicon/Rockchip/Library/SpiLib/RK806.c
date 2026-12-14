@@ -412,6 +412,23 @@ pmic_reg_write (
   return ret;
 }
 
+UINT32
+RK806ReadBuckUv (
+  IN UINTN Buck
+  )
+{
+  UINT8 Selector = 0;
+
+  // M6 low-voltage rails only. Reject unused or high-range selectors.
+  if (Buck < 1 || Buck > 5 ||
+      pmic_reg_read (MASTER, RK806_BUCK_ON_VSEL (Buck), &Selector, 1) != 0 ||
+      Selector > 160) {
+    return 0;
+  }
+
+  return 500000U + Selector * 6250U;
+}
+
 static RETURN_STATUS
 pmic_clrsetbits (
   INT32   cs_id,

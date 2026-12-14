@@ -46,6 +46,10 @@ typedef int EFI_STATUS;
 typedef int EFI_GUID;
 typedef void *EFI_HANDLE;
 #include <M6Settings.h>
+typedef int32_t INT32;
+#include <M6Monitor.h>
+EFI_GUID gM6MonitorProtocolGuid;
+static void M6Sample(M6_SENSORS *s) {}
 
 /* FDT_IMPL */
 
