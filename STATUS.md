@@ -4,6 +4,7 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| 2026-12-14 hardware follow-up | Short RTC retention passed, TF sampled read-only | [Battery and replacement card](phase3a/HIL3.md#2026-12-14-battery-and-replacement-tf). FAT metadata warnings remain. |
 | Phase 6.8 | Board and HVF tested | [Compact Setup dialogs](phase6/SETUP.md), contextual help and adapter identification. |
 | Phase 6.7 | Board and HVF tested | [Mixed loader and class priorities](phase6/BOOT-PRIORITIES.md), version 1 policy import, offline pin retention and local Setup/F12 watchdog cancellation. Board idle windows 335 s and 330 s. Multi-ESP removal and return tested in HVF. |
 | Phase 6.6 | Board and HVF tested | [Network menu grouping](phase6/SETUP.md) and [Recovery MT7922](recovery/docs/BUILD.md). |
@@ -30,7 +31,7 @@
 | HIL.3 | Accepted on board | [Setup, SMBIOS, RTC, FDT and boot logo](phase3a/HIL3.md). Local fixes on top of Phase 4A. |
 | HIL.4 | Initial installer and network coverage | [Official ARM64 media and network boot](hil/STANDARD-ARM64.md). No new installation or post-installation cold boot tested. |
 
-The [Phase 6 milestone](phase6/MILESTONE.md) records the final Setup build and its source equivalents. The last hardware run used eMMC and a spare NVMe with the original system disk disconnected. See the [handoff](NEXT-SESSION.md) before hardware work.
+The [Phase 6 milestone](phase6/MILESTONE.md) records the final Setup build and its source equivalents. Phase 6 used a spare NVMe. The production NVMe was back in service for the December 14 RTC check. See the [handoff](NEXT-SESSION.md) before hardware work.
 
 ## Current reuse and verification
 
@@ -41,7 +42,7 @@ The [Phase 6 milestone](phase6/MILESTONE.md) records the final Setup build and i
 | Boot policy | UefiBootManagerLib, BootOrder, BootNext, ESP discovery and device paths | Fixed loaders and automatic classes share one list. Multiple disks and ESPs tested in HVF. Absent pins survive. |
 | Runtime variables | Platform FVB and variable driver | Setup persists. Runtime Boot#### and BootOrder edits are session-only by default. Strict mode rejects nonvolatile edits. |
 | Shell | Existing ShellPkg and firmware volume lookup | The exact embedded binary ran from both UI entry points with USB HID and from Tools with serial input. Tools and F12 both launched the embedded Shell on M6. |
-| CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Board reports eight cores after the SMBIOS fix. Three SCMI domains, profile persistence and UTC edits passed. No battery attached, time invalid after loss of power. |
+| CPU and RTC | Upstream CPU/SCMI configuration and RTC services | M6 SCMI caps and RTC save/readback integrated. Host and virt checks cover control logic. Board reports eight cores after the SMBIOS fix. Three SCMI domains, profile persistence and UTC edits passed. Initial tests lacked a battery. With the battery fitted, RTC time survived a short mains interruption. Long-term drift is unmeasured. |
 | USB, GPU and NPU | Board-scoped changes to the embedded Mainline/Vendor FDT | Node, compatible and error checks exercised with the real DTBs. OTG restored the UDC. Host is the default. GPU and NPU disable/restore verified. |
 | Boot Logo | Existing FriendlyElec HII image, Platform Logo, GOP, BootLogoLib and BootLogo2 | Validated user BMP import, storage, splash, fallback and UART management on virt. Real USB import, replacement, eMMC slots, deletion and cold HDMI splash verified. |
 | iPXE network boot | Rockchip GMAC/SNP, NetworkPkg native gates, pinned iPXE SNP application and UefiBootManagerLib | Tested on virt with isolated DHCP/PXE/ProxyDHCP, static IPv4, DNS, HTTP, TFTP and TLS. [Board evidence](hil/STANDARD-ARM64.md) covers GMAC1, DHCP discovery, the Debian EFI first stage, HTTP installer and network Recovery. HIL.4.1 subsequently passed three native PXEv4 and three iPXE Auto cold boots. Public HTTPS chain validation remains unresolved. iVentoy was dropped. |

@@ -25,7 +25,15 @@ Private hardware evidence lives under `.local/artifacts/hil/phase3-platform/`. A
 
 ## RTC battery
 
-[Board documentation](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_M6#RTC) specifies [Molex 53398-0271](https://www.molex.com/en-us/products/part-detail/0533980271), vertical 2-circuit 1.25 mm PicoBlade. Cable housing [51021-0200](https://www.molex.com/en-us/products/part-detail/0510210200). [M6 schematic sheet 26](https://wiki.friendlyelec.com/wiki/images/8/85/NanoPi_M6_2405_SCH.PDF#page=26) marks RTC_BAT1 as a 3 V coin cell, pin 1 positive, pin 2 ground. Check cable polarity before connecting. Retest after fitting a battery.
+[Board documentation](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_M6#RTC) specifies [Molex 53398-0271](https://www.molex.com/en-us/products/part-detail/0533980271), vertical 2-circuit 1.25 mm PicoBlade. Cable housing [51021-0200](https://www.molex.com/en-us/products/part-detail/0510210200). [M6 schematic sheet 26](https://wiki.friendlyelec.com/wiki/images/8/85/NanoPi_M6_2405_SCH.PDF#page=26) marks RTC_BAT1 as a 3 V coin cell, pin 1 positive, pin 2 ground. Check cable polarity before connecting. See the follow-up below.
+
+### 2026-12-14 battery and replacement TF
+
+- **RTC.** On first power-up after battery installation both Setup and Recovery reported invalid time. After network synchronization in Recovery, the system and HYM8563 agreed at 11:39:22 UTC. Recovery shut down normally. The main power outlet remained off for at least 65 seconds.
+- **Before OS time synchronization.** Setup showed 2026-12-14 11:41:02 UTC and advanced to 11:41:24 after refreshing the page. Debian on the production NVMe logged the RTC setting system time to 11:41:49 UTC at boot +1.67 s. The OS had not yet synchronized with NTP. SSH and Docker were active. This verifies short-term retention under the tested wiring. Battery life, long-term drift and residual rail voltage were not measured.
+- **Replacement card.** The 32 GB SDHC card reported 31,268,536,320 bytes and SDR104 at 148.5 MHz. Two direct-read passes over the same 32 distributed 8 MiB windows, including both ends, yielded 32 matching SHA-256 pairs. No I/O errors were observed. The card stayed unmounted with zero writes.
+- **FAT32.** Read-only `fsck.fat -n` returned 1 for an invalid empty boot-sector label and an uninitialized free-cluster summary. No repair or formatting was performed. This sample does not validate full writable capacity, endurance or bootability. The replacement card is not yet a prepared rescue medium.
+- **Evidence.** Private archive `.local/artifacts/hil/tf-rtc-20261214/` contains the HDMI captures, card identity, read checks, clock logs and SHA-256 manifest.
 
 ## Final regression
 

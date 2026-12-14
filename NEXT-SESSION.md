@@ -2,11 +2,13 @@
 
 Start from main and [milestone/phase6](phase6/MILESTONE.md). Inspect the current Git state and identify the installed disk before any new hardware session. Old feature branch names and build IDs below describe past tests.
 
-Next planned work is [Phase 6.9](phase0/PROJECT.md#69-先复用现有-grub). Review the eMMC and ISO paths in [make-media.sh](recovery/build/make-media.sh) before designing the menu. Preserve unattended console boot and SSH. Extra menu entries remain candidates. Upstream synchronization is deferred.
+Menu design is under discussion for [Phase 6.9](phase0/PROJECT.md#69-先复用现有-grub). Review the eMMC and ISO paths in [make-media.sh](recovery/build/make-media.sh) before designing the menu. Preserve unattended console boot and SSH. Extra menu entries remain candidates. Upstream synchronization is deferred.
 
-The last recorded board run used RELEASE 57efb986, verified by direct readback. Setup was left on Boot Option #1 with no edits saved. The spare NVMe was installed and the production drive was separate. Recheck live state before assuming either is still true. Keep eMMC GPT, variables, logo slots and Recovery intact.
+As of 2026-12-14, RELEASE 57efb986 booted the **production KIOXIA 512 GB NVMe**. The spare disk is no longer installed. The replacement TF is inserted and unmounted. [RTC retention and TF read checks](phase3a/HIL3.md#2026-12-14-battery-and-replacement-tf) are recorded separately. Leave the card unchanged.
 
-Review the [mixed priority policy](phase6/BOOT-PRIORITIES.md) before changing boot preferences. Runtime registration is session-only. Public HTTPS trust, battery-backed timekeeping and native KMS compatibility remain separate issues. Runtime MMC remains frozen. No board action is scheduled by this handoff.
+Use SSH over mDNS first for Linux administration. Reserve PicoKVM for preboot interaction, display verification or recovery when SSH is unavailable. Confirm storage identity and visibility before deployment. Normal Debian hides eMMC by default. Use Recovery SSH for eMMC maintenance when needed. Keep the production NVMe, GPT, variables and logo slots intact.
+
+Review the [mixed priority policy](phase6/BOOT-PRIORITIES.md) before changing boot preferences. Runtime registration is session-only. Public HTTPS trust, long-term RTC drift and native KMS compatibility remain separate issues. Runtime MMC remains frozen. No board action is scheduled by this handoff.
 
 ## Earlier test notes
 
