@@ -29,5 +29,12 @@ for pair in 'fe180000 regulator-vdd-mpcie-3v3' 'fe190000 regulator-vcc-3v3-pcie'
     read -r address regulator <<< "$pair"
     same x "/pcie@$address" vpcie3v3-supply "$(fdtget -t x "$dtb" "/$regulator" phandle)"
 done
+# Preserve the active M.2 supply through GPIO acquisition without pinning it on.
+rail=/regulator-vcc-3v3-pcie
+same x "$rail" regulator-boot-on ''
+if fdtget "$dtb" "$rail" regulator-always-on >/dev/null 2>&1; then
+    echo "Unexpected permanent M.2 power constraint" >&2
+    exit 1
+fi
 same s "$(fdtget -t s "$dtb" /__symbols__ i2c7)/audio-codec@1b" compatible realtek,rt5616
 echo "NanoPi M6 V1 compatible, boot console, USB, PCIe supplies, GMAC1, MMC and codec: PASS"

@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+#include "Mainline/rockchip/rk3588s-nanopi-m6v1.dts"
+
+// The firmware already uses this slot. Keep its enable line asserted when
+// Linux requests the GPIO, then let the PCIe consumer manage the supply.
+&vcc_3v3_pcie {
+	regulator-boot-on;
+};

@@ -12,7 +12,7 @@
   VERSION_STRING                 = 1.0
 
 [Sources]
-  Mainline/rockchip/rk3588s-nanopi-m6v1.dts
+  NanoPiM6Mainline.dts
 
 [Packages]
   MdePkg/MdePkg.dec
