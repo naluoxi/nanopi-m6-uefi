@@ -17,6 +17,10 @@
   Console.c
   Display.c
   Settings.c
+  Profile.h
+  ProfileCodec.c
+  ProfileStage.c
+  Profiles.c
   Boot.c
   Policy.c
   Policy.h
@@ -44,6 +48,7 @@
 [LibraryClasses]
   M6LogoLib
   BaseLib
+  FileHandleLib
   BaseMemoryLib
   DevicePathLib
   DxeServicesLib

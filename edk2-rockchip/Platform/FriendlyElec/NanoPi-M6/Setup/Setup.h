@@ -136,6 +136,7 @@ VOID FreeBootMedia (IN BOOT_MEDIA *Media OPTIONAL, IN UINTN Count);
 typedef BOOLEAN (*SETUP_FILE_ACTION) (SETUP *, EFI_HANDLE, EFI_FILE_PROTOCOL *, CHAR16 *, VOID *);
 VOID BrowseFiles (IN OUT SETUP *Setup, IN CONST CHAR16 *Extension, IN CONST CHAR16 *Title,
                   IN BOOLEAN OfferFallback, IN SETUP_FILE_ACTION Action, IN VOID *Context);
+VOID ProfileManager (SETUP *Setup);
 VOID LogoManager (IN OUT SETUP *Setup);
 VOID BrowseEfi (IN OUT SETUP *Setup, IN BOOLEAN Create);
 VOID BootPath (IN OUT SETUP *Setup, IN EFI_DEVICE_PATH_PROTOCOL *Path, IN CONST CHAR16 *Label, IN BOOLEAN Create);

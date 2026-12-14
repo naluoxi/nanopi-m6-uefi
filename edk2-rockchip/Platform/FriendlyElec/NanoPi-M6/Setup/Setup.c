@@ -30,7 +30,7 @@ typedef enum {
   Network,
   NetworkBoot,
   Recovery,
-  Logo,
+  Logo, Profiles,
   SaveExit,
   DiscardExit,
   Save,
@@ -145,6 +145,7 @@ STATIC CONST ROW mTools[] = {
   { L"Logo Manager", Logo, L"Preview and manage the boot logo and its separate resource partition." },
   { L"iPXE Network Boot", NetworkBoot, L"Launch iPXE with saved firmware network settings." },
   { L"System Recovery", Recovery, L"Boot the independent rescue operating system from its dedicated partition." },
+  { L"BIOS Profile Manager", Profiles, L"Save or export pending settings. Preview changes before applying. F10 saves staged settings." },
 };
 
 STATIC CONST ROW mExit[] = {
@@ -714,6 +715,9 @@ RunAction (
     case Override:
       BootItems (Setup, PickDirect);
       break;
+    case Profiles:
+      ProfileManager (Setup);
+      break;
     case Logo:
       LogoManager (Setup);
       break;
@@ -808,7 +812,7 @@ OpensMenu (ACTION Action)
          (Action >= MonitorPage && Action <= SmartPage) ||
          Action == NetPriorities ||
          Action == BootOrder || Action == Network || Action == Override ||
-         Action == Logo || Action == CreateEntry || Action == FilePage;
+         Action == Profiles || Action == Logo || Action == CreateEntry || Action == FilePage;
 }
 
 STATIC

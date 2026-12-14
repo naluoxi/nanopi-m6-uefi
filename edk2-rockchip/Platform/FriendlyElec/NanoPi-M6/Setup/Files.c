@@ -133,7 +133,7 @@ ReadChoices (
 
     Directory = (Entry->Attribute & EFI_FILE_DIRECTORY) != 0;
     if (StrCmp (Entry->FileName, L".") == 0 || StrCmp (Entry->FileName, L"..") == 0 ||
-        (!Directory && !FileSuffix (Entry->FileName, Extension))) {
+        (!Directory && (Extension == NULL || !FileSuffix (Entry->FileName, Extension)))) {
       continue;
     }
 
@@ -322,6 +322,9 @@ PickFile (
     AtRoot = Path[1] == 0;
     DefaultEntry = HasFallback && AtRoot;
     Prefix = (!AtRoot || DefaultEntry) ? 1 : 0;
+    if (Extension == NULL) {
+      Prefix++;
+    }
     Items = AllocatePool (MAX (1, Count + Prefix) * sizeof (*Items));
     if (Items == NULL) {
       FreeChoices (Choices, Count);
@@ -332,6 +335,9 @@ PickFile (
       Items[0] = DefaultEntry ? L"> Boot default EFI program on this device" : L"[..] Parent directory";
     }
 
+    if (Extension == NULL) {
+      Items[Prefix - 1] = L"> Save in this folder";
+    }
     for (Index = 0; Index < Count; Index++) {
       Items[Index + Prefix] = Choices[Index].Label;
     }
@@ -346,6 +352,8 @@ PickFile (
       }
 
       Path[MAX (Index, 1)] = 0;
+    } else if (Extension == NULL && Pick == Prefix - 1) {
+      Done = Action (Setup, Handle, Root, Path, ActionContext);
     } else if (!Done) {
       if (DefaultEntry && Pick == 0) {
         StrCpyS (Next, ARRAY_SIZE (Next), REMOVABLE_ENTRY);

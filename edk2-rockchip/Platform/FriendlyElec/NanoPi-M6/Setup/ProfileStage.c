@@ -159,7 +159,7 @@ ProfileApply (SETUP *S, PROFILE *P)
   Net.Enabled = (UINT8)V[Ipxe];
   Net.BootMode = (UINT16)V[Method];
   Net.Timeout = (UINT8)V[WaitSeconds];
-  if (!M6NetworkConfigured (&Net)) {
+  if (Net.Enabled && !M6NetworkConfigured (&Net)) {
     Message (&S->Console, L"Incomplete network settings", L"Check the target URL and IPv4 settings first.");
     return EFI_ABORTED;
   }
@@ -192,12 +192,28 @@ ProfileApply (SETUP *S, PROFILE *P)
     StrCatS (Text, ARRAY_SIZE (Text), Net.StaticIpv4 ? L"\nIPv4: DHCP -> Static" : L"\nIPv4: Static -> DHCP");
     Changed = TRUE;
   }
-  if (P->Private && CompareMem (Net.Address, Old.Net.Address, 16)) {
-    StrCatS (Text, ARRAY_SIZE (Text), L"\nIPv4 address settings will change.");
-    Changed = TRUE;
+  if (P->Private) {
+    CONST UINT8 *From[] = { Old.Net.Address, Old.Net.Mask, Old.Net.Gateway, Old.Net.Dns };
+    CONST UINT8 *To[] = { Net.Address, Net.Mask, Net.Gateway, Net.Dns };
+    CONST CHAR16 *Title[] = { L"IP", L"Mask", L"Gateway", L"DNS" };
+    for (UINTN I = 0; I < ARRAY_SIZE (From); I++) {
+      CONST UINT8 *A = From[I], *B = To[I];
+      if (CompareMem (A, B, 4)) {
+        Used = StrLen (Text);
+        UnicodeSPrint (Text + Used, sizeof (Text) - Used * 2, L"\n%s  %u.%u.%u.%u -> %u.%u.%u.%u",
+                       Title[I], A[0], A[1], A[2], A[3], B[0], B[1], B[2], B[3]);
+        Changed = TRUE;
+      }
+    }
   }
   if (P->Private && StrCmp (Net.Url, Old.Net.Url)) {
-    StrCatS (Text, ARRAY_SIZE (Text), L"\niPXE URL will change (hidden).");
+    CHAR16 Url[M6_URL_CAPACITY];
+    StrCpyS (Url, ARRAY_SIZE (Url), Net.Url);
+    CHAR16 *Query = StrStr (Url, L"?");
+    if (Query) { *Query = 0; }
+    StrCatS (Text, ARRAY_SIZE (Text), L"\nNew iPXE URL: ");
+    StrCatS (Text, ARRAY_SIZE (Text), Url[0] ? Url : L"(cleared)");
+    if (Query) { StrCatS (Text, ARRAY_SIZE (Text), L"?[hidden]"); }
     Changed = TRUE;
   }
   if (!Changed) {
