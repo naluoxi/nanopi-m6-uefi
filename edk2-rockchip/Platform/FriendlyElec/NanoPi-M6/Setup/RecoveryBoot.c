@@ -3,6 +3,10 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 #include "RecoveryPath.h"
+#include <Library/BaseMemoryLib.h>
+#include <Library/DevicePathLib.h>
+#include <Protocol/LoadedImage.h>
+#include <Protocol/PartitionInfo.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/UefiBootManagerLib.h>
 #include <Library/UefiBootServicesTableLib.h>
@@ -22,8 +26,23 @@ RecoveryBootEntry (
   EFI_HANDLE Child;
   M6_RECOVERY_FDT_PROTOCOL *Fdt;
 
+  STATIC CONST EFI_GUID RescueEsp =
+    { 0x57ba6f76, 0xd548, 0x480c, { 0xa5, 0x8e, 0x58, 0xaf, 0x92, 0x27, 0xdd, 0x63 } };
+  EFI_LOADED_IMAGE_PROTOCOL *Loaded;
+  EFI_PARTITION_INFO_PROTOCOL *Info;
+
   EfiBootManagerConnectAll ();
-  Status = FindRecoveryPath (&Path);
+  // A removable rescue dispatcher must never select the internal live image.
+  if (!EFI_ERROR (gBS->HandleProtocol (ImageHandle, &gEfiLoadedImageProtocolGuid, (VOID **)&Loaded)) &&
+      Loaded->DeviceHandle != NULL &&
+      !EFI_ERROR (gBS->HandleProtocol (Loaded->DeviceHandle, &gEfiPartitionInfoProtocolGuid, (VOID **)&Info)) &&
+      Info->Type == PARTITION_TYPE_GPT && Info->System &&
+      CompareGuid (&Info->Info.Gpt.UniquePartitionGUID, &RescueEsp)) {
+    Path = FileDevicePath (Loaded->DeviceHandle, L"\\EFI\\NanoPi\\Rescue.efi");
+    Status = Path == NULL ? EFI_OUT_OF_RESOURCES : EFI_SUCCESS;
+  } else {
+    Status = FindRecoveryPath (&Path);
+  }
   if (EFI_ERROR (Status)) {
     Print (L"System Recovery media or loader unavailable: %r\r\n", Status);
     return Status;

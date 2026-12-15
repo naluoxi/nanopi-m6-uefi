@@ -13,9 +13,14 @@ case "$1" in
         search="search --no-floppy --label $RECOVERY_ISO_LABEL --set=root"
         flags+=" live-media=/dev/disk/by-label/$RECOVERY_ISO_LABEL"
         ;;
-    emmc)
+    emmc|emmc-b|tf)
         prefix='(memdisk)/recovery'
         search=''
+        case "$1" in
+            tf) RECOVERY_LIVE_GUID=57ba6f76-d548-480c-a58e-58af9227dd63
+                flags+=" m6.rescue=tf" ;;
+            emmc-b) flags+=" live-media-path=/live-b" ;;
+        esac
         flags+=" acpi=off live-media=/dev/disk/by-partuuid/$RECOVERY_LIVE_GUID"
         ;;
     *) exit 2 ;;

@@ -32,3 +32,4 @@
   gM6RecoveryFdtProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid
+  gEfiLoadedImageProtocolGuid
