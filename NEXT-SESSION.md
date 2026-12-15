@@ -1,6 +1,6 @@
 # Next session handoff
 
-[Phase 7 handoff](phase7/README.md), 2026-12-15. Local branch feature/phase7-updates, no push. RELEASE 5d5838b1 on eMMC. Production Debian online with original boot order. Recovery A selected after B validation. TF stays inserted in park mode. F12 selects TF userspace. Re-arm the card offline before relying on it to supply EDK2. Keep the update signing key outside disposable caches. No further writes pending. Await owner review.
+[Phase 7 handoff](phase7/README.md), 2026-12-15. **Board and power outlet off.** The rescue TF was armed with 7cffaaa2 and verified before shutdown. Physical removal has not been confirmed. Before the next normal power-on, check that the card is out and store it separately. An armed card can take precedence over eMMC. RELEASE 5d5838b1 remains on eMMC, Recovery A selected after B validation. Production Debian passed the final cold boot with its original boot order. Keep the signing key outside disposable caches.
 
 Prior baseline. On 2026-12-15, [Phase 6.13](phase6/RESET-RETENTION.md) stopped at the retention gate on feature/runtime-boot-intent. RELEASE 7cffaaa2 was the pre-update baseline. Production Debian is online over wired Ethernet. Keep 5.4 semantics. Do not deploy experimental probe builds.
 

@@ -84,3 +84,4 @@ bash recovery-slot rollback "$emmc_cid"
 - F11 实测 B 和回退 A 的 loop 来源。两槽使用同一已验收 Desktop 根镜像，验证的是路径隔离与切换。
 - 未破坏 eMMC 或做写入中断电试验。未证明无 eMMC 时从 BootROM 到救援系统的全链路。
 - 日常 park 模式在插座关开后自动启动 eMMC 新版与生产 Debian。BootCurrent、BootOrder 和启动文件检查通过。SMART Unsafe Shutdowns 保持 191。插座状态、HDMI、网络和启动 ID 均已复核，未测量每一条电源轨。
+- 收尾时已重新启用 TF 引导区并直接读回验证，随后正常关机并关闭插座。此卡按独立救援介质保管。下次正常上电前请确认已取出。
