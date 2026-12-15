@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Offline SD only, preserve GPT and ESP. Keep an off-card copy of the release.
+set -euo pipefail
+mode=${1:?arm or park}
+cid=${2:?SD CID}
+image=${3:?original signed reference image}
+sha=${4:?expected release SHA256}
+[[ $mode == arm || $mode == park ]]
+[[ $(stat -c %s "$image") == 6915584 && $(sha256sum <"$image") == "$sha  -" ]]
+part=$(readlink -e /dev/disk/by-partuuid/57ba6f76-d548-480c-a58e-58af9227dd63)
+d=${part%p2}
+[[ $d =~ ^/dev/mmcblk[0-9]+$ && $part == "${d}p2" ]]
+sys=/sys/class/block/${d##*/}
+[[ $(cat "$sys/device/type") == SD && $(cat "$sys/device/cid") == "$cid" ]]
+[[ $(cat "${sys}p1/start") == 2048 && $(cat "${sys}p1/size") == 16384 && $(cat "${sys}p2/start") == 65536 ]]
+[[ -z $(lsblk -nro MOUNTPOINTS "$d" | tr -d '[:space:]') ]]
+[[ -z $(find "$sys"/holders/ "${sys}p"[12]/holders/ -mindepth 1) ]]
+stream() {
+    if [[ $1 == arm ]]; then
+        tail -c +32769 "$image"
+    else
+        head -c 6882816 /dev/zero
+    fi
+}
+check() {
+    dd if="$d" bs=512 skip=64 count=13443 iflag=direct status=none | cmp - <(stream "$1")
+}
+if [[ $mode == arm ]]; then check park; else check arm; fi
+stream "$mode" | dd of="$d" bs=512 seek=64 conv=notrunc,fsync status=none
+check "$mode"
+echo "$mode verified"

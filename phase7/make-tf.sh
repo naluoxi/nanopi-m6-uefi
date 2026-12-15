@@ -41,4 +41,7 @@ mcopy -i "$vol" "$dispatcher" ::EFI/BOOT/BOOTAA64.EFI
 mcopy -i "$vol" "$d/Rescue.efi" ::EFI/NanoPi/
 mcopy -i "$vol" "$live/filesystem.squashfs" "$d/z-local.squashfs" ::live/
 mcopy -i "$vol" "$golden" ::golden.m6fw
+mmd -i "$vol" ::phase7
+mcopy -i "$vol" "$base"/{tf-mode,recovery-slot,update.pem,m6fw.py} ::phase7/
+mcopy -i "$vol" "$release" ::phase7/ref.img
 sfdisk --verify "$out"
