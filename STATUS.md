@@ -4,6 +4,7 @@
 
 | Stage | Status | Scope |
 | --- | --- | --- |
+| Phase 6.13 | Retention gate failed, reset fix deployed | [Reset and boot intent](phase6/RESET-RETENTION.md). No runtime replay. |
 | Phase 6.12 | RELEASE 2a20c3b2 accepted | [BIOS Profile Manager](phase6/PROFILES.md). Four local slots, USB import/export and staged preview. |
 | Phase 6.11.1 | Mainline M-key supply handoff | [NVMe power and SMART verification](phase6/NVME-HANDOFF.md) |
 | Phase 6.11 | Board, host and HVF tested | [Hardware Monitor](phase6/MONITOR.md). Seven thermal channels, five clocks, six voltage setpoints and controller SMART. |
