@@ -815,7 +815,7 @@ BootItems (
       if (RecoveryPath != NULL) {
         FreePool (RecoveryPath);
       }
-      FindRecoveryPath (&RecoveryPath);
+      FindRecoveryPath (&RecoveryPath, FALSE);
     }
 
     if (Mode == PickDirect) {

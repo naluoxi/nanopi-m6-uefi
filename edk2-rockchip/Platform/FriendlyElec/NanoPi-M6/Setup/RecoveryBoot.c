@@ -41,7 +41,7 @@ RecoveryBootEntry (
     Path = FileDevicePath (Loaded->DeviceHandle, L"\\EFI\\NanoPi\\Rescue.efi");
     Status = Path == NULL ? EFI_OUT_OF_RESOURCES : EFI_SUCCESS;
   } else {
-    Status = FindRecoveryPath (&Path);
+    Status = FindRecoveryPath (&Path, TRUE);
   }
   if (EFI_ERROR (Status)) {
     Print (L"System Recovery media or loader unavailable: %r\r\n", Status);

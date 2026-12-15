@@ -680,7 +680,7 @@ StartRecovery (
   EFI_STATUS Status;
 
   EfiBootManagerConnectAll ();
-  Status = FindRecoveryPath (&Path);
+  Status = FindRecoveryPath (&Path, FALSE);
   if (!EFI_ERROR (Status)) {
     FreePool (Path);
     Status = GetFileDevicePathFromAnyFv (&gM6RecoveryBootGuid, EFI_SECTION_PE32, 0, &Path);

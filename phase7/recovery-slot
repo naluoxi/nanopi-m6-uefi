@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+# Offline only. Slot A stays pinned as the local rollback generation.
+set -euo pipefail
+umask 077
+mode=${1:?stage|activate|rollback|status}
+cid=${2:?eMMC CID}
+dir=${3:-.}
+key=$(dirname "$(realpath "$0")")/update.pem
+[[ $mode =~ ^(stage|activate|rollback|status)$ ]]
+grep -qw 'm6.rescue=tf' /proc/cmdline
+[[ $(findmnt -no SOURCE /run/live/medium) == "$(readlink -e /dev/disk/by-partuuid/57ba6f76-d548-480c-a58e-58af9227dd63)" ]]
+esp=$(readlink -e /dev/disk/by-partuuid/3b49a761-d3b5-4b20-b078-6e9d767ef3ec)
+live=$(readlink -e /dev/disk/by-partuuid/26707a8a-c865-4fea-9b61-d27f853dc279)
+disk=${esp%p3}
+[[ $disk =~ ^/dev/mmcblk[0-9]+$ && $live == "${disk}p4" ]]
+sys=/sys/class/block/${disk##*/}
+[[ $(cat "$sys/device/type") == MMC && $(cat "$sys/device/cid") == "$cid" ]]
+[[ $(cat "${sys}p3/start") == 65536 && $(cat "${sys}p4/start") == 1114112 ]]
+[[ $(cat "${sys}p3/size") == 1048576 && $(cat "${sys}p4/size") == 6291456 ]]
+[[ -z $(lsblk -nro MOUNTPOINTS "$disk" | tr -d '[:space:]') ]]
+tmp=$(mktemp -d)
+mkdir "$tmp"/{esp,data}
+trap 'umount "$tmp/data" 2>/dev/null || true; umount "$tmp/esp" 2>/dev/null || true; rmdir "$tmp"/{data,esp} "$tmp"' EXIT
+opts=nodev,nosuid,noexec
+[[ $mode != status ]] || opts+=,ro
+mount -t vfat -o "$opts" "$esp" "$tmp/esp"
+e=$tmp/esp/EFI/NanoPi
+a=$tmp/data/live
+b=$tmp/data/live-b
+marker=$e/active.b
+test -s "$e/Recovery.efi"
+if [[ $mode == rollback ]]; then
+    rm -f "$marker"
+    sync -f "$e"
+    exit
+fi
+[[ $mode == stage ]] || opts+=,ro,noload
+mount -t ext4 -o "$opts" "$live" "$tmp/data"
+if [[ $mode == status ]]; then
+    if [[ -f $marker ]]; then echo 'B requested'; else echo 'A requested'; fi
+    sha256sum "$e/Recovery.efi" "$a/filesystem.squashfs"
+    exit
+fi
+[[ ! -e $marker && ! -L $b && ! -L $a && -s $a/filesystem.squashfs ]]
+manifest() {
+    printf 'M6-Recovery-B-v1\n'
+    sha256sum <"$1"
+    sha256sum <"$2"
+}
+verify() {
+    manifest "$1" "$2" | openssl dgst -sha256 -verify "$key" -signature "$dir/slot.sig"
+}
+if [[ $mode == stage ]]; then
+    verify "$dir/RecoveryB.efi" "$dir/filesystem.squashfs"
+    mkdir -p "$b"
+    [[ -z $(find "$b" -mindepth 1 ! -name filesystem.squashfs ! -name z-local.squashfs) ]]
+    install -m600 "$dir/filesystem.squashfs" "$b/.next"
+    mv -Tf "$b/.next" "$b/filesystem.squashfs"
+    if [[ -f "$a/z-local.squashfs" ]]; then
+        install -m600 "$a/z-local.squashfs" "$b/.next"
+        mv -Tf "$b/.next" "$b/z-local.squashfs"
+    else
+        rm -f "$b/z-local.squashfs"
+    fi
+    sync -f "$b"
+    cp "$dir/RecoveryB.efi" "$e/slot.tmp"
+    mv -Tf "$e/slot.tmp" "$e/RecoveryB.efi"
+    sync -f "$e"
+fi
+verify "$e/RecoveryB.efi" "$b/filesystem.squashfs"
+if [[ $mode == activate ]]; then
+    printf 'M6RB' >"$e/next.b"
+    openssl dgst -sha256 -binary "$e/RecoveryB.efi" >>"$e/next.b"
+    sync -f "$e"
+    mv -T "$e/next.b" "$marker"
+    sync -f "$e"
+fi

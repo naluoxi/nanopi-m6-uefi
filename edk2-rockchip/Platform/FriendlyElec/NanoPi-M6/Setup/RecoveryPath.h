@@ -8,6 +8,6 @@
 #include <Uefi.h>
 #include <Protocol/DevicePath.h>
 
-EFI_STATUS FindRecoveryPath (OUT EFI_DEVICE_PATH_PROTOCOL **Path);
+EFI_STATUS FindRecoveryPath (OUT EFI_DEVICE_PATH_PROTOCOL **Path, IN BOOLEAN Dispatch);
 
 #endif

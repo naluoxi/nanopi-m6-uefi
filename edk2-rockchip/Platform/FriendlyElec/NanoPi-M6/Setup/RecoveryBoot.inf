@@ -15,11 +15,13 @@
   RecoveryPath.h
 
 [Packages]
+  CryptoPkg/CryptoPkg.dec
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   Silicon/Rockchip/RockchipPkg.dec
 
 [LibraryClasses]
+  BaseCryptLib
   BaseMemoryLib
   DevicePathLib
   MemoryAllocationLib
