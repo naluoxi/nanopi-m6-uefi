@@ -160,4 +160,6 @@ MainValues (IN SETUP *Setup, OUT CHAR16 Values[][100]);
 CONST CHAR16 *FdtLabel (IN UINT32 Mode);
 CONST CHAR16 *TableLabel (IN UINT32 Mode);
 
+VOID UpdateFirmware (SETUP *Setup);
+
 #endif

@@ -21,6 +21,8 @@
   ProfileCodec.c
   ProfileStage.c
   Profiles.c
+  Update.c
+  UpdateKey.h
   Boot.c
   Policy.c
   Policy.h
@@ -39,6 +41,7 @@
   Monitor.h
 
 [Packages]
+  CryptoPkg/CryptoPkg.dec
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   ShellPkg/ShellPkg.dec
@@ -47,6 +50,7 @@
   Silicon/Rockchip/Library/Pcf8563RealTimeClockLib/Pcf8563RealTimeClockLib.dec
 
 [LibraryClasses]
+  BaseCryptLib
   M6LogoLib
   BaseLib
   FileHandleLib
@@ -79,6 +83,7 @@
   gUefiShellFileGuid
 
 [Protocols]
+  gRockchipFirmwareBootDeviceProtocolGuid
   gEfiSimpleTextOutProtocolGuid
   gEfiGraphicsOutputProtocolGuid
   gEfiHiiFontProtocolGuid
