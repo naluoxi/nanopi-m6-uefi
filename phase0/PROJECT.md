@@ -84,3 +84,7 @@ Phase 1A 结果见 [验收记录](../phase1a/RESULTS.md)，下一阶段见 [板�
 Phase 2A 和 2A.1 的界面与启动管理见 [架构及复用矩阵](../phase2a/ARCHITECTURE.md) 和 [离线验收](../phase2a/POLISH.md)。Phase 3A 的 CPU/RTC、Logo 和网络启动均通过离线验收。CPU 设置区分固件 SCMI、OS FDT 和 Linux CPUFreq。iPXE 已覆盖 DHCP、BOOTP 和 ProxyDHCP，本地 iVentoy 互操作留待实机。Phase 4A 与 4A.1 的 Recovery 构建和启动已在 QEMU/HVF 通过。实机部署优先用 Desktop，默认进入 Shell。
 
 历史验收计划保留供复核。当前结果见 [开发状态](../STATUS.md) 和 [交接说明](../NEXT-SESSION.md)。
+
+## Phase 7 实施边界
+
+[固件更新与救援](../phase7/README.md)采用固件阶段验签、固定区域更新、外置 TF 回退，以及独立的 Recovery A 基线与 B 更新槽。TF 的低层引导与 F12 救援入口可分离。SPL 双 FIT 自动回退、跨重启 Capsule、板级 FMP、ESRT 和 fwupd 尚未启用。继续保留 Runtime MMC 冻结决定。

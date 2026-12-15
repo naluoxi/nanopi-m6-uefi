@@ -1,6 +1,8 @@
 # Next session handoff
 
-On 2026-12-15, [Phase 6.13](phase6/RESET-RETENTION.md) stopped at the retention gate on feature/runtime-boot-intent. RELEASE 7cffaaa2 is on eMMC. Production Debian is online over wired Ethernet. Keep 5.4 semantics. Do not deploy experimental probe builds.
+[Phase 7 handoff](phase7/README.md), 2026-12-15. Local branch feature/phase7-updates, no push. RELEASE 5d5838b1 on eMMC. Production Debian online with original boot order. Recovery A selected after B validation. TF stays inserted in park mode. F12 selects TF userspace. Re-arm the card offline before relying on it to supply EDK2. Keep the update signing key outside disposable caches. No further writes pending. Await owner review.
+
+Prior baseline. On 2026-12-15, [Phase 6.13](phase6/RESET-RETENTION.md) stopped at the retention gate on feature/runtime-boot-intent. RELEASE 7cffaaa2 was the pre-update baseline. Production Debian is online over wired Ethernet. Keep 5.4 semantics. Do not deploy experimental probe builds.
 
 Use main for the accepted [Phase 6.12](phase6/PROFILES.md) baseline. It includes the [NVMe fix](phase6/NVME-HANDOFF.md) and subsequent work beyond [milestone/phase6](phase6/MILESTONE.md). Inspect the current Git state and identify the installed disk before any new hardware session. Old feature branch names and build IDs below describe past tests.
 

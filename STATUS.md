@@ -1,6 +1,8 @@
 # Development status
 
-**Accepted through Phase 6.12.** [Setup profiles](phase6/PROFILES.md) passed board acceptance on 2026-12-14. See the [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线). Updates and rollback, automatic recovery and security are planned for phases 7–9.
+**Phase 7 is on the board for review (2026-12-15).** [TF rescue, signed updates and Recovery slots](phase7/README.md) passed the documented board checks. Firmware 5d5838b1, Recovery A active, TF parked and Debian online. The update is single-slot. No automatic firmware rollback or fwupd support.
+
+**Accepted through Phase 6.12.** [Setup profiles](phase6/PROFILES.md) passed board acceptance on 2026-12-14. See the [roadmap](phase0/PROJECT.md#phase-68-之后的开发路线). Automatic recovery and security remain separate future work.
 
 | Stage | Status | Scope |
 | --- | --- | --- |

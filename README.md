@@ -4,6 +4,8 @@ An independent, board-specific fork of [edk2-porting/edk2-rk3588](https://github
 
 ## Current status
 
+[Phase 7 update and recovery guide](phase7/README.md) covers the signed M6FW utility, SD rescue modes, manual firmware recovery and the independent Desktop Recovery slot switch. Keep a verified external fallback before updating. Firmware replacement uses one FIT slot.
+
 **[Phase 6](phase6/MILESTONE.md) has run on NanoPi M6 V1 hardware.** The board cold-boots EDK2 from eMMC. Stock Debian 13.8 and Ubuntu Server 26.04.1 ARM64 installers completed installation to a separate NVMe test disk and the installed systems booted automatically.
 
 ![Boot priority selector captured over HDMI on the NanoPi M6](phase6/images/boot.png)
