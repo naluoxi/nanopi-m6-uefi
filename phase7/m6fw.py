@@ -26,6 +26,12 @@ def header(base, data, build):
     require(len(base) == SIZE and len(data) == END - START, "layout")
     require(data[:4] == bytes.fromhex("d00dfeed") and
             int.from_bytes(data[4:8], "big") in range(40, 2561), "FIT header")
+    # Only timestamp and BL33 digest may vary in this pinned FIT generation.
+    normalized = bytearray(data[:2560])
+    normalized[108:112] = bytes(4)
+    normalized[372:404] = bytes(32)
+    require(digest(normalized).hex() == "af36439662362baa32765cbf1dac8dde6d995c4ff04eaafba46f2e84e23090ae"
+            and digest(data[2560:]) == data[372:404], "unexpected FIT or BL33")
     require(re.fullmatch(b"[0-9a-f]{8,40}", build), "revision")
     return struct.pack("<8sIII40s32s32s32s", b"M6V1FIT", 1, START, len(data),
                        build, digest(data), digest(base[32768:START]),

@@ -41,6 +41,11 @@ Authenticate (UINT8 *P)
 {
   UINT8 Digest[32];
   STATIC CONST UINT8 Exponent[] = { 1, 0, 1 };
+  STATIC UINT8 Layout[] = {
+    0xaf,0x36,0x43,0x96,0x62,0x36,0x2b,0xaa,0x32,0x76,0x5c,0xbf,0x1d,0xac,0x8d,0xde,
+    0x6d,0x99,0x5c,0x4f,0xf0,0x4e,0xaa,0xfb,0xa4,0x6f,0x2e,0x84,0xe2,0x30,0x90,0xae
+  };
+  UINT8 Fit[PREFIX];
   VOID *Rsa;
   BOOLEAN Ok;
   if (CompareMem (P, "M6V1FIT", 8) || ReadUnaligned32 ((UINT32 *)(P + 8)) != 1 ||
@@ -48,6 +53,12 @@ Authenticate (UINT8 *P)
       ReadUnaligned32 ((UINT32 *)(P + 16)) != LENGTH ||
       !IsZeroBuffer (P + 156, 100) || !Matches (P + 512, LENGTH, P + 60) ||
       !Sha256HashAll (P, 256, Digest)) {
+    return FALSE;
+  }
+  CopyMem (Fit, P + 512, PREFIX);
+  ZeroMem (Fit + 108, 4);
+  ZeroMem (Fit + 372, 32);
+  if (!Matches (Fit, PREFIX, Layout) || !Matches (P + 512 + PREFIX, LENGTH - PREFIX, P + 512 + 372)) {
     return FALSE;
   }
   Rsa = RsaNew ();
@@ -134,6 +145,34 @@ Replace (EFI_BLOCK_IO_PROTOCOL *Io, UINT32 Id, UINT8 *Fit, UINT8 *Check)
 }
 
 STATIC
+BOOLEAN
+LayoutOk (UINT8 *Base)
+{
+  STATIC CONST UINT32 Start[] = { 2048, 32768, 65536, 1114112 };
+  STATIC CONST UINT32 End[] = { 18431, 36863, 1114111, 7405567 };
+  UINT32 Crc;
+  UINT8 Header[92];
+  CopyMem (Header, Base + 512, sizeof (Header));
+  ZeroMem (Header + 16, 4);
+  if (CompareMem (Header, "EFI PART", 8) || ReadUnaligned32 ((UINT32 *)(Header + 12)) != sizeof (Header) ||
+      ReadUnaligned64 ((UINT64 *)(Base + 584)) != 2 || ReadUnaligned32 ((UINT32 *)(Base + 592)) != 128 ||
+      ReadUnaligned32 ((UINT32 *)(Base + 596)) != 128 ||
+      EFI_ERROR (gBS->CalculateCrc32 (Header, sizeof (Header), &Crc)) ||
+      Crc != ReadUnaligned32 ((UINT32 *)(Base + 528)) ||
+      EFI_ERROR (gBS->CalculateCrc32 (Base + 1024, 128 * 128, &Crc)) ||
+      Crc != ReadUnaligned32 ((UINT32 *)(Base + 600))) {
+    return FALSE;
+  }
+  for (UINTN I = 0; I < ARRAY_SIZE (Start); I++) {
+    if (ReadUnaligned64 ((UINT64 *)(Base + 1056 + I * 128)) != Start[I] ||
+        ReadUnaligned64 ((UINT64 *)(Base + 1064 + I * 128)) != End[I]) {
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+STATIC
 EFI_STATUS
 Install (SETUP *S, EFI_FILE_PROTOCOL *Root, UINT8 *Pkg, UINT8 *Base, UINT8 *Check)
 {
@@ -142,6 +181,7 @@ Install (SETUP *S, EFI_FILE_PROTOCOL *Root, UINT8 *Pkg, UINT8 *Base, UINT8 *Chec
   UINTN Count;
   UINT32 Id;
   CHAR16 Prompt[192];
+  CHAR8 Revision[9] = { 0 };
   EFI_STATUS Status = gBS->LocateHandleBuffer (ByProtocol, &gRockchipFirmwareBootDeviceProtocolGuid,
                                                NULL, &Count, &Handles);
   if (EFI_ERROR (Status)) {
@@ -160,11 +200,7 @@ Install (SETUP *S, EFI_FILE_PROTOCOL *Root, UINT8 *Pkg, UINT8 *Base, UINT8 *Chec
   if (EFI_ERROR (Status)) {
     return Status;
   }
-  if (CompareMem (Base + 512, "EFI PART", 8) ||
-      ReadUnaligned64 ((UINT64 *)(Base + 584)) != 2 ||
-      ReadUnaligned32 ((UINT32 *)(Base + 596)) != 128 ||
-      ReadUnaligned64 ((UINT64 *)(Base + 1056)) != START / 512 ||
-      ReadUnaligned64 ((UINT64 *)(Base + 1064)) != 18431 ||
+  if (!LayoutOk (Base) ||
       !Matches (Base + 32768, START - 32768, Pkg + 92) ||
       !Matches (Base + LIMIT, IMAGE - LIMIT, Pkg + 124)) {
     return EFI_INCOMPATIBLE_VERSION;
@@ -172,7 +208,8 @@ Install (SETUP *S, EFI_FILE_PROTOCOL *Root, UINT8 *Pkg, UINT8 *Base, UINT8 *Chec
   if (!CompareMem (Base + START, Pkg + 512, LENGTH)) {
     return EFI_ALREADY_STARTED;
   }
-  UnicodeSPrint (Prompt, sizeof (Prompt), L"Install signed build %.8a on eMMC? Keep power connected. Reset required.", Pkg + 20);
+  CopyMem (Revision, Pkg + 20, 8);
+  UnicodeSPrint (Prompt, sizeof (Prompt), L"Install signed build %a on eMMC? Keep power connected. Reset required.", Revision);
   if (!Confirm (&S->Console, L"Firmware Update", Prompt)) {
     return EFI_ABORTED;
   }
