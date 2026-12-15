@@ -58,7 +58,7 @@ ResetCold (
   VOID
   )
 {
-  ARM_MONITOR_ARGS  Args;
+  ARM_MONITOR_ARGS  Args = { 0 };
 
   // Send a PSCI 0.2 SYSTEM_RESET command
   Args.Arg0 = ARM_SMC_ID_PSCI_SYSTEM_RESET;
@@ -78,25 +78,23 @@ ResetWarm (
   VOID
   )
 {
-  ARM_MONITOR_ARGS  Args;
+  ARM_MONITOR_ARGS  Args = { 0 };
 
-  Args.Arg0 = ARM_SMC_ID_PSCI_SYSTEM_RESET2_AARCH64;
-
-  // Is SYSTEM_RESET2 supported?
+  // Probe the function ID without performing a reset. PSCI_FEATURES
+  // returns a signed 32-bit result even for an AArch64 caller.
+  Args.Arg0 = ARM_SMC_ID_PSCI_FEATURES;
+  Args.Arg1 = ARM_SMC_ID_PSCI_SYSTEM_RESET2_AARCH64;
   ArmMonitorCall (&Args);
-  if (Args.Arg0 == ARM_SMC_PSCI_RET_SUCCESS) {
-    // Send PSCI SYSTEM_RESET2 command
+  if ((INT32)Args.Arg0 >= 0) {
+    // Architectural warm reset, cookie zero. A successful reset never
+    // returns. Do not reuse the feature call's output registers.
+    ZeroMem (&Args, sizeof (Args));
     Args.Arg0 = ARM_SMC_ID_PSCI_SYSTEM_RESET2_AARCH64;
-
     ArmMonitorCall (&Args);
-  } else {
-    // Map a warm reset into a cold reset
-    DEBUG ((
-      DEBUG_INFO,
-      "Warm reboot not supported by platform, issuing cold reboot\n"
-      ));
-    ResetCold ();
   }
+
+  DEBUG ((DEBUG_INFO, "Warm reset unavailable, requesting system reset\n"));
+  ResetCold ();
 }
 
 /**
