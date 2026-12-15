@@ -67,3 +67,14 @@ to Debian Boot000E, SSH and containers online, unchanged boot-file hashes,
 191 unsafe shutdowns and zero media errors. This tests reset completion.
 No successful hardware RESET2 or durable Runtime write is claimed.
 The pre-existing USB gadget service failure remains.
+
+## GRUB one-shot setup entry (board verified 2026-12-15)
+
+With the installed Debian GRUB and a writable GRUB environment, check for
+the generated menu ID `uefi-firmware` before running
+`grub-reboot uefi-firmware && systemctl reboot`. GRUB consumes next_entry
+and invokes fwsetup before ExitBootServices. The board reached Setup,
+then returned to the production entry with next_entry empty, OsIndications
+cleared and the prior boot order intact. This requires the next boot to
+pass through this GRUB instance. It does not make Linux Runtime writes
+persistent or enable systemctl reboot --firmware-setup directly.
